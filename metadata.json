@@ -1,0 +1,6 @@
+{
+  "name": "Golaço! Futebol",
+  "description": "Jogo arcade de futebol 5v5 feito para Android e navegador, com controles por toque, modo Copa e partida rápida contra a IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
