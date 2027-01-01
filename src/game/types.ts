@@ -1,9 +1,11 @@
 export type GameScreen =
+  | 'SPLASH'
   | 'TITLE_MENU'
   | 'QUICK_HUB'
   | 'MASTER_HUB'
   | 'STAR_HUB'
   | 'CUP_HUB'
+  | 'TRAINING_HUB'
   | 'PLAYING'
   | 'PAUSED'
   | 'REPLAY'
@@ -23,7 +25,68 @@ export interface ReplayStateSnapshot {
   frameCount: number;
 }
 
-export type GameMode = 'QUICK' | 'MASTER' | 'STAR' | 'CUP';
+export type GameMode = 'QUICK' | 'MASTER' | 'STAR' | 'CUP' | 'TRAINING';
+
+export type TrainingDrillKind =
+  | 'FREE'
+  | 'MATCH_11V11'
+  | 'PENALTY_KICK'
+  | 'FREE_KICK'
+  | 'PENALTY_DEFEND'
+  | 'CORNER_BOTH';
+
+export interface TrainingDrillInfo {
+  id: TrainingDrillKind;
+  title: string;
+  shortLabel: string;
+  subtitle: string;
+  needsOpponent: boolean;
+}
+
+export const TRAINING_DRILL_OPTIONS: TrainingDrillInfo[] = [
+  {
+    id: 'FREE',
+    title: 'Treinamento Livre',
+    shortLabel: 'Livre',
+    subtitle: 'Escolha só o seu time para treinar dribles, passes e finalizações no CT.',
+    needsOpponent: false,
+  },
+  {
+    id: 'MATCH_11V11',
+    title: 'Treinamento 11×11',
+    shortLabel: '11×11',
+    subtitle: 'Escolha seu time e o adversário para um coletivo completo 11×11 no CT.',
+    needsOpponent: true,
+  },
+  {
+    id: 'PENALTY_KICK',
+    title: 'Pênalti',
+    shortLabel: 'Pênalti',
+    subtitle: 'Cobranças de pênalti em sequência para calibrar força, efeito e cavadinha.',
+    needsOpponent: true,
+  },
+  {
+    id: 'FREE_KICK',
+    title: 'Falta',
+    shortLabel: 'Falta',
+    subtitle: 'Faltas variadas na entrada da área com barreira e goleiro adversário.',
+    needsOpponent: true,
+  },
+  {
+    id: 'PENALTY_DEFEND',
+    title: 'Pênalti Defendendo',
+    shortLabel: 'Defender Pênalti',
+    subtitle: 'Assuma o goleiro na linha e salve as cobranças do batedor rival.',
+    needsOpponent: true,
+  },
+  {
+    id: 'CORNER_BOTH',
+    title: 'Escanteio Dois Lados',
+    shortLabel: 'Escanteio',
+    subtitle: 'Cruzamentos alternados nos escanteios da direita e da esquerda.',
+    needsOpponent: true,
+  },
+];
 
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
 
@@ -33,7 +96,7 @@ export type TouchMode = 'AUTO' | 'ON' | 'OFF';
 
 export type CameraPreset = 'BROADCAST' | 'ELEVATED' | 'CLOSE' | 'PLAYER';
 
-export type TimeOfDay = 'DAY' | 'NIGHT';
+export type TimeOfDay = 'DAY' | 'SUNSET' | 'NIGHT';
 
 export type GraphicsQuality = 'ULTRA' | 'HIGH' | 'MEDIUM' | 'LOW';
 
@@ -46,6 +109,7 @@ export const GRAPHICS_LABELS: Record<GraphicsQuality, string> = {
 
 export const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = {
   DAY: 'Dia',
+  SUNSET: 'Pôr do Sol',
   NIGHT: 'Noite',
 };
 
@@ -57,12 +121,22 @@ export const WEATHER_LABELS: Record<Weather, string> = {
   SNOW: 'Neve',
 };
 
-export type StadiumStyle = 'TRAINING' | 'CLASSIC' | 'MEGA';
+export type GrassHeight = 'SHORT' | 'NORMAL' | 'LONG';
+
+export const GRASS_HEIGHT_LABELS: Record<GrassHeight, string> = {
+  SHORT: 'Baixo (Rápido)',
+  NORMAL: 'Normal',
+  LONG: 'Alto (Lento)',
+};
+
+export type StadiumStyle = 'TRAINING' | 'CLASSIC' | 'MEGA' | 'CAULDRON' | 'COASTAL';
 
 export const STADIUM_STYLE_LABELS: Record<StadiumStyle, string> = {
   TRAINING: 'CT do Clube',
   CLASSIC: 'Arena Clássica',
   MEGA: 'Mega Estádio',
+  CAULDRON: 'Caldeirão',
+  COASTAL: 'Arena Litoral',
 };
 
 export type KitVariant = 'HOME' | 'AWAY' | 'THIRD';
@@ -127,7 +201,8 @@ export type CompetitionId =
   | 'libertadores'
   | 'sudamericana'
   | 'champions'
-  | 'europa';
+  | 'europa'
+  | 'selecoes';
 
 export interface TeamKit {
   id: string;
@@ -150,7 +225,7 @@ export interface TeamKit {
 export interface CompetitionInfo {
   id: CompetitionId;
   name: string;
-  region: 'EUROPA' | 'AMÉRICA DO SUL' | 'CONTINENTAL';
+  region: 'EUROPA' | 'AMÉRICA DO SUL' | 'CONTINENTAL' | 'SELEÇÕES';
   type: 'LEAGUE' | 'TOURNAMENT';
   accent: string;
 }
@@ -212,6 +287,45 @@ export interface RadarBlip {
   isControlled: boolean;
 }
 
+export type SkillMoveKind =
+  | 'RAINBOW'
+  | 'PULLBACK'
+  | 'STEPOVER_LEFT'
+  | 'STEPOVER_RIGHT';
+
+export type TacticalMentality = 'DEFENSIVE' | 'BALANCED' | 'ATTACKING';
+
+export const TACTICAL_MENTALITY_LABELS: Record<TacticalMentality, { short: string; label: string }> = {
+  DEFENSIVE: { short: 'DEF', label: 'Retranca / Defensivo' },
+  BALANCED: { short: 'EQL', label: 'Equilibrado' },
+  ATTACKING: { short: 'ATQ', label: 'Pressão / Ofensivo' },
+};
+
+export interface SubstitutionStarterInfo {
+  id: number;
+  name: string;
+  number: number;
+  role: PlayerRole;
+  stamina: number;
+  yellowCards: number;
+  redCard: boolean;
+  subbedIn: boolean;
+}
+
+export interface SubstitutionBenchOption {
+  index: number;
+  name: string;
+  number: number;
+  roleGroup: 'GK' | 'DEF' | 'MID' | 'ATK';
+}
+
+export interface SubstitutionRosterSnapshot {
+  starters: SubstitutionStarterInfo[];
+  bench: SubstitutionBenchOption[];
+  subsRemaining: number;
+  canSubstitute: boolean;
+}
+
 export interface HudSnapshot {
   homeScore: number;
   awayScore: number;
@@ -221,6 +335,15 @@ export interface HudSnapshot {
   matchClock: string;
   phase: MatchPhase;
   isOvertime: boolean;
+  tacticalMentality?: TacticalMentality;
+  advantageActive?: boolean;
+  advantageSide?: TeamSide | null;
+  trainingDrill?: TrainingDrillKind | null;
+  trainingAttempts?: number;
+  trainingGoals?: number;
+  trainingSaves?: number;
+  trainingCornerSide?: -1 | 1;
+  isPenaltyDefend?: boolean;
   goalBanner: {
     side: TeamSide;
     scorer: string;
@@ -246,17 +369,29 @@ export interface HudSnapshot {
   } | null;
   setPieceKind: 'FREE_KICK' | 'PENALTY' | 'OFFSIDE_KICK' | 'THROW_IN' | 'CORNER' | 'GOAL_KICK' | null;
   setPieceSide: TeamSide | null;
+  setPieceSwipeActive?: boolean;
   controlledHasBall: boolean;
   controlledName: string;
   controlledNumber: number;
   stamina: number;
+  teammateStamina?: Array<{ id: number; number: number; stamina: number; isControlled: boolean }>;
+  secondManPressActive?: boolean;
+  offsideTrapActive?: boolean;
+  subsRemaining?: number;
   shotCharge: number;
   chargeKind?: 'SHOT' | 'PASS' | 'LOB' | null;
   isFinesseCharge?: boolean;
+  isChipCharge?: boolean;
+  isCrossCharge?: boolean;
+  isLoftedThroughCharge?: boolean;
+  canCallPass?: boolean;
   homeKit: TeamKit;
   awayKit: TeamKit;
   muted: boolean;
   phaseHint: string | null;
+  introStageTitle?: string;
+  introStageSubtitle?: string;
+  introFade?: number;
   webglError: boolean;
   starMode: boolean;
   starRating: number;
@@ -293,6 +428,7 @@ export interface SavedPreferences {
   awayKitVariant: KitVariant;
   graphicsQuality: GraphicsQuality;
   stadiumStyle: StadiumStyle;
+  grassHeight: GrassHeight;
 }
 
 export interface InputState {
@@ -309,6 +445,10 @@ export interface InputState {
   lobJustReleased?: boolean;
   sprintHeld: boolean;
   tackleJustPressed: boolean;
+  standTackleJustPressed?: boolean;
+  jockeyHeld?: boolean;
+  secondManPressHeld?: boolean;
+  skillJustPressed?: boolean;
 }
 
 export interface CupRun {
@@ -362,17 +502,50 @@ export const STAR_JERSEY_STYLE_LABELS: Record<StarJerseyStyle, string> = {
   TUCKED: 'Por Dentro',
 };
 
+export type StarEthnicity = 'BRANCO' | 'AMARELO' | 'PARDO' | 'NEGRO';
+
+export const STAR_ETHNICITY_OPTIONS: Array<{
+  id: StarEthnicity;
+  label: string;
+  skinColor: string;
+}> = [
+  { id: 'BRANCO', label: 'Branco', skinColor: '#f0c4a0' },
+  { id: 'AMARELO', label: 'Amarelo', skinColor: '#e8c68e' },
+  { id: 'PARDO', label: 'Pardo', skinColor: '#b8784c' },
+  { id: 'NEGRO', label: 'Negro', skinColor: '#6b3c20' },
+];
+
+export function getStarEthnicityOption(ethnicity: StarEthnicity | undefined) {
+  return (
+    STAR_ETHNICITY_OPTIONS.find((e) => e.id === ethnicity) ??
+    STAR_ETHNICITY_OPTIONS[2]
+  );
+}
+
+export type StarBeardStyle = 'NONE' | 'STUBBLE' | 'GOATEE' | 'SHORT_BEARD' | 'FULL_BEARD';
+
+export const STAR_BEARD_STYLE_LABELS: Record<StarBeardStyle, string> = {
+  NONE: 'Liso',
+  STUBBLE: 'Por Fazer',
+  GOATEE: 'Cavanhaque',
+  SHORT_BEARD: 'Barba Curta',
+  FULL_BEARD: 'Barba Cheia',
+};
+
 export const STAR_HAIR_STYLE_OPTIONS: Array<{ id: number; label: string }> = [
   { id: 0, label: 'Degradê Curto' },
   { id: 1, label: 'Risca Lateral' },
   { id: 2, label: 'Crespo Degradê' },
-  { id: 3, label: 'Moicano' },
+  { id: 3, label: 'Moicano Clássico' },
   { id: 4, label: 'Topete' },
   { id: 5, label: 'Coque Samurai' },
   { id: 6, label: 'Médio Ondulado' },
   { id: 7, label: 'Tranças Nagô' },
   { id: 8, label: 'Faixa Atlética' },
   { id: 9, label: 'Raspado' },
+  { id: 10, label: 'Franja Jovem' },
+  { id: 11, label: 'Careca' },
+  { id: 12, label: 'Moicano Degradê' },
 ];
 
 export const STAR_HAIR_COLOR_OPTIONS: Array<{ hex: string; label: string }> = [
@@ -426,8 +599,11 @@ export interface StarPlayerSave {
   shotBonus: number;
   staminaBonus: number;
   kitVariant?: KitVariant;
-  hairStyle: number; // 0..9
+  ethnicity?: StarEthnicity;
+  skinColor?: string;
+  hairStyle: number; // 0..12
   hairColor: string;
+  beardStyle?: StarBeardStyle;
   jerseyStyle: StarJerseyStyle;
   bootColor: string;
 }

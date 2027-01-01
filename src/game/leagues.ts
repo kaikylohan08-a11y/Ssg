@@ -28,6 +28,8 @@ export const COMPETITIONS: CompetitionInfo[] = [
   { id: 'sudamericana', name: 'Sudamericana', region: 'CONTINENTAL', type: 'TOURNAMENT', accent: '#38BDF8' },
   { id: 'champions', name: 'Champions', region: 'CONTINENTAL', type: 'TOURNAMENT', accent: '#60A5FA' },
   { id: 'europa', name: 'Europa League', region: 'CONTINENTAL', type: 'TOURNAMENT', accent: '#FB923C' },
+  // National Teams (50 Seleções)
+  { id: 'selecoes', name: 'Seleções Nacionais', region: 'SELEÇÕES', type: 'TOURNAMENT', accent: '#F5B700' },
 ];
 
 type RosterTuple = TeamKit['playerNames'];
@@ -222,7 +224,7 @@ const RAW_CLUBS: RawClub[] = [
   ['bahia', 'EC Bahia', 'BAH', 'Salvador', 'brasileiro', 78, '#1D4ED8', '#DC2626', 'VERTICAL', '#FFFFFF', '#DC2626', '#EAB308', '#FFFFFF'],
   ['fortaleza', 'Fortaleza EC', 'FOR', 'Fortaleza', 'brasileiro', 79, '#1D4ED8', '#DC2626', 'HORIZONTAL', '#1D4ED8', '#DC2626', '#22C55E', '#FFFFFF'],
   ['vasco', 'Vasco da Gama', 'VAS', 'Rio de Janeiro', 'brasileiro', 77, '#111827', '#FFFFFF', 'SASH', '#111827', '#111827', '#10B981', '#EF4444'],
-  ['santos', 'Santos FC', 'SAN', 'Santos', 'brasileiro', 78, '#F8FAFC', '#111827', 'SOLID', '#F8FAFC', '#F8FAFC', '#0EA5E9', '#111827'],
+  ['santos', 'Santos FC', 'SAN', 'Santos', 'brasileiro', 78, '#F8FAFC', '#111827', 'SOLID', '#F8FAFC', '#F8FAFC', '#0EA5E9', '#111827', ['G.Brazão', 'JP Cherm.', 'Gil', 'L.Peres', 'Escobar', 'J.Schmidt', 'Pituca', 'Neymar Jr', 'Soteldo', 'Tiquinho', 'Guilherme']],
   ['athleticopr', 'Athletico-PR', 'CAP', 'Curitiba', 'brasileiro', 77, '#DC2626', '#111827', 'VERTICAL', '#111827', '#111827', '#FACC15', '#FFFFFF'],
   ['bragantino', 'RB Bragantino', 'RBB', 'Bragança', 'brasileiro', 76, '#F8FAFC', '#DC2626', 'SOLID', '#F8FAFC', '#DC2626', '#22C55E', '#111827'],
   ['vitoria_ba', 'EC Vitória', 'VIT', 'Salvador', 'brasileiro', 74, '#DC2626', '#111827', 'HORIZONTAL', '#111827', '#DC2626', '#0EA5E9', '#FFFFFF'],
@@ -337,7 +339,74 @@ const RAW_CLUBS: RawClub[] = [
   ['sanantonio', 'San Antonio Bulo', 'SAB', 'Entre Ríos', 'boliviano', 71, '#38BDF8', '#15803D', 'VERTICAL', '#15803D', '#38BDF8', '#F97316', '#FFFFFF'],
 ];
 
-export const ALL_TEAMS: TeamKit[] = RAW_CLUBS.map((r) => ({
+// ==================== SELEÇÕES NACIONAIS (50 seleções) ====================
+const RAW_NATIONAL_TEAMS: RawClub[] = [
+  // 1..3 — Brasil, Argentina, Portugal (elencos com estrelas e fisionomias dedicadas)
+  ['sel_brasil', 'Brasil', 'BRA', 'América do Sul', 'selecoes', 92, '#FACC15', '#15803D', 'SOLID', '#1D4ED8', '#F8FAFC', '#10B981', '#15803D', ['Alisson', 'Danilo', 'Militão', 'Marquinhos', 'Arana', 'Bruno G.', 'Paquetá', 'Neymar', 'Vini Jr', 'Rodrygo', 'Raphinha']],
+  ['sel_argentina', 'Argentina', 'ARG', 'América do Sul', 'selecoes', 93, '#7DD3FC', '#FFFFFF', 'VERTICAL', '#FFFFFF', '#FFFFFF', '#10B981', '#1E3A8A', ['E. Martínez', 'Molina', 'Romero', 'Otamendi', 'Tagliafico', 'De Paul', 'Mac Allister', 'Messi', 'J. Álvarez', 'Lautaro', 'Di María']],
+  ['sel_portugal', 'Portugal', 'POR', 'Europa', 'selecoes', 90, '#DC2626', '#15803D', 'SOLID', '#15803D', '#DC2626', '#0EA5E9', '#FACC15', ['D. Costa', 'Cancelo', 'R. Dias', 'G. Inácio', 'N. Mendes', 'Vitinha', 'Bruno F.', 'B. Silva', 'C. Ronaldo', 'G. Ramos', 'R. Leão']],
+
+  // 4..14 — Potências Mundiais
+  ['sel_franca', 'França', 'FRA', 'Europa', 'selecoes', 92, '#1D4ED8', '#F8FAFC', 'SOLID', '#F8FAFC', '#DC2626', '#22C55E', '#FACC15', ['Maignan', 'Koundé', 'Saliba', 'Konaté', 'T. Hernánd.', 'Tchouaméni', 'Camavinga', 'Griezmann', 'Dembélé', 'Mbappé', 'Barcola']],
+  ['sel_espanha', 'Espanha', 'ESP', 'Europa', 'selecoes', 92, '#DC2626', '#FACC15', 'SOLID', '#1E3A8A', '#DC2626', '#22C55E', '#FACC15', ['Unai Simón', 'Carvajal', 'Le Normand', 'Laporte', 'Cucurella', 'Rodri', 'Fabián R.', 'Pedri', 'Yamal', 'Morata', 'Nico W.']],
+  ['sel_inglaterra', 'Inglaterra', 'ENG', 'Europa', 'selecoes', 90, '#F8FAFC', '#1E3A8A', 'SOLID', '#1E3A8A', '#F8FAFC', '#10B981', '#1E3A8A', ['Pickford', 'Walker', 'Stones', 'Guéhi', 'Shaw', 'Rice', 'Mainoo', 'Bellingham', 'Saka', 'Kane', 'Foden']],
+  ['sel_alemanha', 'Alemanha', 'GER', 'Europa', 'selecoes', 90, '#F8FAFC', '#111827', 'SOLID', '#111827', '#F8FAFC', '#38BDF8', '#111827', ['Ter Stegen', 'Kimmich', 'Rüdiger', 'Tah', 'Mittelstädt', 'Kroos', 'Andrich', 'Musiala', 'Wirtz', 'Havertz', 'Sané']],
+  ['sel_italia', 'Itália', 'ITA', 'Europa', 'selecoes', 87, '#1D4ED8', '#FFFFFF', 'SOLID', '#FFFFFF', '#1D4ED8', '#F97316', '#FFFFFF', ['Donnarumma', 'Di Lorenzo', 'Bastoni', 'Calafiori', 'Dimarco', 'Barella', 'Tonali', 'Pellegrini', 'Chiesa', 'Retegui', 'Zaccagni']],
+  ['sel_holanda', 'Holanda', 'NED', 'Europa', 'selecoes', 88, '#F97316', '#111827', 'SOLID', '#111827', '#F97316', '#10B981', '#FFFFFF', ['Verbruggen', 'Dumfries', 'De Vrij', 'Van Dijk', 'Aké', 'Gravenberch', 'Reijnders', 'X. Simons', 'Frimpong', 'Depay', 'Gakpo']],
+  ['sel_belgica', 'Bélgica', 'BEL', 'Europa', 'selecoes', 86, '#991B1B', '#FACC15', 'SOLID', '#111827', '#991B1B', '#38BDF8', '#FACC15', ['Casteels', 'Castagne', 'Faes', 'Theate', 'De Cuyper', 'Onana', 'Tielemans', 'De Bruyne', 'Bakayoko', 'Lukaku', 'Doku']],
+  ['sel_uruguai', 'Uruguai', 'URU', 'América do Sul', 'selecoes', 87, '#38BDF8', '#111827', 'SOLID', '#111827', '#111827', '#F97316', '#FFFFFF', ['Rochet', 'Nández', 'Araújo', 'Giménez', 'Olivera', 'Ugarte', 'Valverde', 'De Arrasca.', 'Pellistri', 'Darwin N.', 'M. Araújo']],
+  ['sel_colombia', 'Colômbia', 'COL', 'América do Sul', 'selecoes', 86, '#FACC15', '#DC2626', 'SOLID', '#1E3A8A', '#DC2626', '#10B981', '#DC2626', ['Vargas', 'Muñoz', 'D. Sánchez', 'Lucumí', 'Mojica', 'Lerma', 'R. Ríos', 'James R.', 'J. Arias', 'Córdoba', 'Luis Díaz']],
+  ['sel_croacia', 'Croácia', 'CRO', 'Europa', 'selecoes', 85, '#F8FAFC', '#DC2626', 'HORIZONTAL', '#F8FAFC', '#1D4ED8', '#22C55E', '#1E3A8A', ['Livaković', 'Stanišić', 'Šutalo', 'Gvardiol', 'Sosa', 'Brozović', 'Kovačić', 'Modrić', 'Majer', 'Kramarić', 'Perišić']],
+  ['sel_marrocos', 'Marrocos', 'MAR', 'África', 'selecoes', 85, '#B91C1C', '#15803D', 'HORIZONTAL', '#15803D', '#B91C1C', '#38BDF8', '#FFFFFF', ['Bono', 'Hakimi', 'Aguerd', 'Saïss', 'Mazraoui', 'Amrabat', 'Ounahi', 'B. Díaz', 'Ziyech', 'En-Nesyri', 'Abde']],
+
+  // 15..30 — Europa (UEFA)
+  ['sel_suica', 'Suíça', 'SUI', 'Europa', 'selecoes', 83, '#DC2626', '#FFFFFF', 'SOLID', '#FFFFFF', '#DC2626', '#22C55E', '#FFFFFF', ['Sommer', 'Widmer', 'Akanji', 'Schär', 'Rodríguez', 'Xhaka', 'Freuler', 'Ndoye', 'Shaqiri', 'Embolo', 'Vargas']],
+  ['sel_dinamarca', 'Dinamarca', 'DEN', 'Europa', 'selecoes', 83, '#DC2626', '#FFFFFF', 'SOLID', '#FFFFFF', '#DC2626', '#0EA5E9', '#FFFFFF', ['Schmeichel', 'Bah', 'Andersen', 'Christen.', 'Mæhle', 'Hjulmand', 'Højbjerg', 'Eriksen', 'Skov Olsen', 'Højlund', 'Damsgaard']],
+  ['sel_austria', 'Áustria', 'AUT', 'Europa', 'selecoes', 82, '#DC2626', '#FFFFFF', 'SOLID', '#FFFFFF', '#DC2626', '#10B981', '#FFFFFF', ['Pentz', 'Posch', 'Danso', 'Alaba', 'Mwene', 'Seiwald', 'Laimer', 'Sabitzer', 'Baumgart.', 'Arnautović', 'Schmid']],
+  ['sel_turquia', 'Turquia', 'TUR', 'Europa', 'selecoes', 82, '#F8FAFC', '#DC2626', 'HORIZONTAL', '#F8FAFC', '#DC2626', '#22C55E', '#DC2626', ['Günok', 'Müldür', 'Demiral', 'Bardakcı', 'Kadıoğlu', 'Çalhanoğlu', 'Kökçü', 'Arda Güler', 'Kahveci', 'B. Yılmaz', 'Kenan Y.']],
+  ['sel_polonia', 'Polônia', 'POL', 'Europa', 'selecoes', 81, '#F8FAFC', '#DC2626', 'SOLID', '#DC2626', '#F8FAFC', '#10B981', '#DC2626', ['Skorupski', 'Frankowski', 'Bednarek', 'Kiwior', 'Zalewski', 'Slisz', 'Zieliński', 'Szymański', 'Urbański', 'Lewandow.', 'Świderski']],
+  ['sel_ucrania', 'Ucrânia', 'UKR', 'Europa', 'selecoes', 81, '#FACC15', '#1D4ED8', 'SOLID', '#FACC15', '#FACC15', '#22C55E', '#1D4ED8', ['Lunin', 'Konoplya', 'Zabarnyi', 'Matviyenko', 'Mykolenko', 'Stepanenko', 'Zinchenko', 'Sudakov', 'Tsygankov', 'Dovbyk', 'Mudryk']],
+  ['sel_servia', 'Sérvia', 'SRB', 'Europa', 'selecoes', 81, '#B91C1C', '#1D4ED8', 'SOLID', '#B91C1C', '#B91C1C', '#0EA5E9', '#FACC15', ['Rajković', 'Milenković', 'Veljković', 'Pavlović', 'Živković', 'Lukić', 'S. Milink.', 'Tadić', 'Samardžić', 'Vlahović', 'Mitrović']],
+  ['sel_escocia', 'Escócia', 'SCO', 'Europa', 'selecoes', 79, '#1E3A8A', '#FFFFFF', 'SOLID', '#FFFFFF', '#1E3A8A', '#F97316', '#FFFFFF', ['Gunn', 'Ralston', 'Souttar', 'Hanley', 'Robertson', 'Gilmour', 'McGinn', 'McTominay', 'Doak', 'Adams', 'Christie']],
+  ['sel_noruega', 'Noruega', 'NOR', 'Europa', 'selecoes', 82, '#DC2626', '#1E3A8A', 'SOLID', '#FFFFFF', '#1E3A8A', '#22C55E', '#FFFFFF', ['Nyland', 'Ryerson', 'Ajer', 'Østigård', 'Wolfe', 'Berge', 'Thorstvedt', 'Ødegaard', 'Bobb', 'Haaland', 'Sørloth']],
+  ['sel_suecia', 'Suécia', 'SWE', 'Europa', 'selecoes', 81, '#FACC15', '#1D4ED8', 'SOLID', '#1D4ED8', '#FACC15', '#10B981', '#1D4ED8', ['Johansson', 'Holm', 'Lindelöf', 'Hien', 'Gudmunds.', 'Bergvall', 'Ayari', 'Kulusevski', 'Elanga', 'Gyökeres', 'Isak']],
+  ['sel_reptcheca', 'Rep. Tcheca', 'CZE', 'Europa', 'selecoes', 80, '#DC2626', '#1E3A8A', 'SOLID', '#DC2626', '#DC2626', '#38BDF8', '#FFFFFF', ['Staněk', 'Coufal', 'Holeš', 'Krejčí', 'Jurásek', 'Souček', 'Král', 'Provod', 'Černý', 'Schick', 'Hložek']],
+  ['sel_hungria', 'Hungria', 'HUN', 'Europa', 'selecoes', 80, '#B91C1C', '#15803D', 'SOLID', '#FFFFFF', '#15803D', '#0EA5E9', '#FFFFFF', ['Gulácsi', 'Bolla', 'Orbán', 'Dárdai', 'Kerkez', 'Schäfer', 'Nagy', 'Szoboszlai', 'Sallai', 'Varga', 'Gazdag']],
+  ['sel_grecia', 'Grécia', 'GRE', 'Europa', 'selecoes', 79, '#F8FAFC', '#1D4ED8', 'SASH', '#F8FAFC', '#1D4ED8', '#F97316', '#1D4ED8', ['Vlachodim.', 'Rota', 'Mavropanos', 'Koulierak.', 'Tsimikas', 'Siopis', 'Mantalos', 'Bakasetas', 'Masouras', 'Pavlidis', 'Tzolis']],
+  ['sel_gales', 'País de Gales', 'WAL', 'Europa', 'selecoes', 78, '#DC2626', '#15803D', 'SOLID', '#FFFFFF', '#DC2626', '#22C55E', '#FFFFFF', ['Ward', 'Roberts', 'Rodon', 'Mepham', 'Williams', 'Ampadu', 'James', 'Wilson', 'Johnson', 'Moore', 'Ramsey']],
+  ['sel_irlanda', 'Irlanda', 'IRL', 'Europa', 'selecoes', 76, '#15803D', '#FFFFFF', 'SOLID', '#FFFFFF', '#15803D', '#F59E0B', '#FFFFFF', ['Kelleher', 'Coleman', 'Collins', 'O\'Shea', 'Brady', 'Cullen', 'Knight', 'Azaz', 'Ogbene', 'Ferguson', 'Szmodics']],
+  ['sel_romenia', 'Romênia', 'ROU', 'Europa', 'selecoes', 78, '#FACC15', '#1D4ED8', 'SOLID', '#FACC15', '#FACC15', '#10B981', '#1E3A8A', ['Niță', 'Rațiu', 'Drăgușin', 'Burcă', 'Bancu', 'M. Marin', 'R. Marin', 'Stanciu', 'Man', 'Drăguș', 'Mihăilă']],
+
+  // 31..36 — América do Sul (CONMEBOL)
+  ['sel_equador', 'Equador', 'ECU', 'América do Sul', 'selecoes', 83, '#FACC15', '#1E3A8A', 'SASH', '#1E3A8A', '#DC2626', '#22C55E', '#1E3A8A', ['Galíndez', 'Preciado', 'Torres', 'Pacho', 'Hincapié', 'M. Caicedo', 'Franco', 'K. Páez', 'Plata', 'Valencia', 'Sarmiento']],
+  ['sel_chile', 'Chile', 'CHI', 'América do Sul', 'selecoes', 79, '#DC2626', '#FFFFFF', 'SOLID', '#1E3A8A', '#FFFFFF', '#0EA5E9', '#FFFFFF', ['Cortés', 'Loyola', 'Maripán', 'Díaz', 'Suazo', 'Echeverría', 'Vidal', 'Osorio', 'Cepeda', 'Vargas', 'A. Sánchez']],
+  ['sel_paraguai', 'Paraguai', 'PAR', 'América do Sul', 'selecoes', 80, '#DC2626', '#FFFFFF', 'VERTICAL', '#1E3A8A', '#1E3A8A', '#22C55E', '#1E3A8A', ['R. Fernán.', 'Cáceres', 'G. Gómez', 'Alderete', 'Alonso', 'Cubas', 'Bobadilla', 'Almirón', 'Enciso', 'Sanabria', 'Sosa']],
+  ['sel_peru', 'Peru', 'PER', 'América do Sul', 'selecoes', 77, '#F8FAFC', '#DC2626', 'SASH', '#F8FAFC', '#F8FAFC', '#10B981', '#DC2626', ['Gallese', 'Advíncula', 'Zambrano', 'Callens', 'López', 'Tapia', 'Cartagena', 'Quispe', 'Polo', 'Lapadula', 'Flores']],
+  ['sel_venezuela', 'Venezuela', 'VEN', 'América do Sul', 'selecoes', 79, '#7F1D1D', '#FACC15', 'SOLID', '#7F1D1D', '#7F1D1D', '#0EA5E9', '#FACC15', ['Romo', 'Aramburu', 'Osorio', 'Ferraresi', 'Navarro', 'J. Martí.', 'Herrera', 'Savarino', 'Soteldo', 'Rondón', 'Machís']],
+  ['sel_bolivia', 'Bolívia', 'BOL', 'América do Sul', 'selecoes', 74, '#15803D', '#FFFFFF', 'SOLID', '#FFFFFF', '#15803D', '#F97316', '#FFFFFF', ['Viscarra', 'Medina', 'Haquín', 'Suárez', 'Sagredo', 'Cuéllar', 'Villamil', 'Terceros', 'Vaca', 'Algarañaz', 'Chávez']],
+
+  // 37..40 — América do Norte & Central (CONCACAF)
+  ['sel_eua', 'Estados Unidos', 'USA', 'América do Norte', 'selecoes', 83, '#F8FAFC', '#1E3A8A', 'HORIZONTAL', '#1E3A8A', '#F8FAFC', '#10B981', '#DC2626', ['Turner', 'Dest', 'Richards', 'Ream', 'Robinson', 'Adams', 'McKennie', 'Musah', 'Weah', 'Balogun', 'Pulisic']],
+  ['sel_mexico', 'México', 'MEX', 'América do Norte', 'selecoes', 82, '#15803D', '#DC2626', 'SOLID', '#FFFFFF', '#DC2626', '#F97316', '#FFFFFF', ['Malagón', 'J. Sánchez', 'Montes', 'Vásquez', 'Gallardo', 'E. Álvarez', 'Chávez', 'Pineda', 'Vega', 'Giménez', 'Lozano']],
+  ['sel_canada', 'Canadá', 'CAN', 'América do Norte', 'selecoes', 81, '#DC2626', '#FFFFFF', 'SOLID', '#DC2626', '#DC2626', '#38BDF8', '#FFFFFF', ['Crépeau', 'Johnston', 'Bombito', 'Cornelius', 'Davies', 'Eustáquio', 'Koné', 'Buchanan', 'Shaffel.', 'David', 'Larin']],
+  ['sel_costarica', 'Costa Rica', 'CRC', 'América Central', 'selecoes', 75, '#DC2626', '#1E3A8A', 'SOLID', '#1E3A8A', '#FFFFFF', '#22C55E', '#FFFFFF', ['Sequeira', 'Quirós', 'Vargas', 'Calvo', 'Mora', 'Galo', 'Brenes', 'Aguilera', 'Campbell', 'Ugalde', 'Alcócer']],
+
+  // 41..47 — África (CAF)
+  ['sel_senegal', 'Senegal', 'SEN', 'África', 'selecoes', 84, '#F8FAFC', '#15803D', 'SOLID', '#F8FAFC', '#15803D', '#F97316', '#15803D', ['É. Mendy', 'Diatta', 'Koulibaly', 'Niakhaté', 'Jakobs', 'I. Gueye', 'P. Sarr', 'H. Diallo', 'I. Sarr', 'N. Jackson', 'Mané']],
+  ['sel_nigeria', 'Nigéria', 'NGA', 'África', 'selecoes', 83, '#16A34A', '#FFFFFF', 'VERTICAL', '#FFFFFF', '#16A34A', '#F59E0B', '#FFFFFF', ['Nwabali', 'Aina', 'Ekong', 'Bassey', 'Onyemaechi', 'Ndidi', 'Onyeka', 'Iwobi', 'Chukwueze', 'Osimhen', 'Lookman']],
+  ['sel_egito', 'Egito', 'EGY', 'África', 'selecoes', 82, '#DC2626', '#111827', 'SOLID', '#FFFFFF', '#111827', '#10B981', '#FFFFFF', ['El Shenawy', 'Hany', 'Abdelmon.', 'Rabia', 'Hamdi', 'Attia', 'Elneny', 'Ashour', 'Salah', 'M. Mohamed', 'Marmoush']],
+  ['sel_costamarfim', 'Costa do Marfim', 'CIV', 'África', 'selecoes', 83, '#F97316', '#15803D', 'SOLID', '#FFFFFF', '#F97316', '#0EA5E9', '#FFFFFF', ['Y. Fofana', 'Singo', 'Kossounou', 'Ndicka', 'Konan', 'Kessié', 'Sangaré', 'S. Fofana', 'Pépé', 'Haller', 'Adingra']],
+  ['sel_camaroes', 'Camarões', 'CMR', 'África', 'selecoes', 80, '#15803D', '#DC2626', 'SOLID', '#DC2626', '#FACC15', '#38BDF8', '#FACC15', ['Onana', 'Tchatchoua', 'Castelletto', 'Ngadeu', 'Tolo', 'Baleba', 'Anguissa', 'Hongla', 'Mbeumo', 'Aboubakar', 'Nkoudou']],
+  ['sel_argelia', 'Argélia', 'ALG', 'África', 'selecoes', 81, '#F8FAFC', '#15803D', 'SOLID', '#F8FAFC', '#15803D', '#F97316', '#15803D', ['Mandrea', 'Atal', 'Mandi', 'Bensebaini', 'Aït-Nouri', 'Bentaleb', 'Bennacer', 'Aouar', 'Mahrez', 'Bounedjah', 'Amoura']],
+  ['sel_gana', 'Gana', 'GHA', 'África', 'selecoes', 79, '#F8FAFC', '#111827', 'SOLID', '#F8FAFC', '#F8FAFC', '#10B981', '#111827', ['Ati-Zigi', 'Lamptey', 'Salisu', 'Djiku', 'Mensah', 'Partey', 'Kudus', 'Samed', 'I. Williams', 'J. Ayew', 'Semenyo']],
+
+  // 48..50 — Ásia & Oceania (AFC)
+  ['sel_japao', 'Japão', 'JPN', 'Ásia', 'selecoes', 84, '#1E3A8A', '#38BDF8', 'SOLID', '#1E3A8A', '#1E3A8A', '#F97316', '#FFFFFF', ['Suzuki', 'Sugawara', 'Itakura', 'Tomiyasu', 'Ito', 'Endo', 'Morita', 'Kubo', 'Doan', 'Ueda', 'Mitoma']],
+  ['sel_coreiadosul', 'Coreia do Sul', 'KOR', 'Ásia', 'selecoes', 83, '#DC2626', '#1E3A8A', 'SOLID', '#111827', '#DC2626', '#22C55E', '#FFFFFF', ['Jo Hyeon', 'Seol Y.', 'Kim Min-Jae', 'Kim Young', 'Lee Myung', 'Hwang In', 'Park Y.', 'Lee Kang-In', 'Lee Jae-S.', 'Cho Gue-S.', 'Son H.M.']],
+  ['sel_australia', 'Austrália', 'AUS', 'Oceania', 'selecoes', 79, '#FACC15', '#15803D', 'SOLID', '#15803D', '#FFFFFF', '#0EA5E9', '#15803D', ['Ryan', 'Miller', 'Souttar', 'Rowles', 'Behich', 'Irvine', 'Baccus', 'McGree', 'Boyle', 'Duke', 'Goodwin']],
+];
+
+export const ALL_TEAMS: TeamKit[] = [...RAW_CLUBS, ...RAW_NATIONAL_TEAMS].map((r) => ({
   id: r[0],
   name: r[1],
   shortName: r[2],

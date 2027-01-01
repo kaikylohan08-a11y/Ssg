@@ -4,6 +4,7 @@ import { RotateCcw } from 'lucide-react';
 import { createPlayerRig3D, type PlayerRig3D } from '../game/player3d';
 import {
   getStarBootOption,
+  type StarBeardStyle,
   type StarJerseyStyle,
   type TeamKit,
 } from '../game/types';
@@ -14,8 +15,10 @@ interface StarPlayerPreview3DProps {
   kit: TeamKit;
   name: string;
   number: number;
+  skinColor?: string;
   hairStyle: number;
   hairColor: string;
+  beardStyle?: StarBeardStyle;
   jerseyStyle: StarJerseyStyle;
   bootColor: string;
 }
@@ -33,8 +36,10 @@ export function StarPlayerPreview3D({
   kit,
   name,
   number,
+  skinColor,
   hairStyle,
   hairColor,
+  beardStyle,
   jerseyStyle,
   bootColor,
 }: StarPlayerPreview3DProps) {
@@ -84,7 +89,7 @@ export function StarPlayerPreview3D({
     canvas.addEventListener('webglcontextlost', onLost);
     canvas.addEventListener('webglcontextrestored', onRestored);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -252,8 +257,10 @@ export function StarPlayerPreview3D({
       0,
       undefined,
       {
+        skinColor,
         hairStyle,
         hairColor,
+        beardStyle,
         jerseyStyle,
         bootColor: boot.color,
         bootSoleColor: boot.soleColor,
@@ -262,7 +269,7 @@ export function StarPlayerPreview3D({
     rig.root.rotation.y = yawRef.current;
     scene.add(rig.root);
     rigRef.current = rig;
-  }, [kit, name, number, hairStyle, hairColor, jerseyStyle, bootColor]);
+  }, [kit, name, number, skinColor, hairStyle, hairColor, beardStyle, jerseyStyle, bootColor]);
 
   return (
     <div className="relative h-[220px] sm:h-[245px] w-full rounded-xl overflow-hidden bg-gradient-to-b from-[#251759]/85 via-[#180e3b]/90 to-[#11082b]/95 border border-white/10">
@@ -306,7 +313,7 @@ export function StarPlayerPreview3D({
       )}
 
       {/* Camera focus controls */}
-      <div className="pointer-events-auto absolute bottom-2 left-2 flex items-center gap-1 p-1 rounded-lg bg-black/45 backdrop-blur-sm border border-white/10">
+      <div className="pointer-events-auto absolute bottom-2 left-2 flex items-center gap-1 p-1 rounded-lg bg-[#0d0720]/80 border border-white/10">
         {(['FULL', 'HEAD', 'BOOTS'] as PreviewFocus[]).map((mode) => {
           const active = focus === mode;
           return (
@@ -336,7 +343,7 @@ export function StarPlayerPreview3D({
         }}
         title="Centralizar jogador"
         aria-label="Centralizar jogador"
-        className="pointer-events-auto absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-black/45 backdrop-blur-sm border border-white/10 text-indigo-100 hover:text-white hover:bg-white/15 inline-flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white"
+        className="pointer-events-auto absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[#0d0720]/80 border border-white/10 text-indigo-100 hover:text-white hover:bg-white/15 inline-flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white"
       >
         <RotateCcw className="w-3.5 h-3.5" />
       </button>

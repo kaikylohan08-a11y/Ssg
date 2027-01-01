@@ -36,6 +36,7 @@ export const DEFAULT_PREFS: SavedPreferences = {
   awayKitVariant: 'AWAY',
   graphicsQuality: 'HIGH',
   stadiumStyle: 'CLASSIC',
+  grassHeight: 'NORMAL',
 };
 
 export const DEFAULT_STAR_PLAYER: StarPlayerSave = {
@@ -55,8 +56,11 @@ export const DEFAULT_STAR_PLAYER: StarPlayerSave = {
   shotBonus: 0,
   staminaBonus: 0,
   kitVariant: 'HOME',
+  ethnicity: 'PARDO',
+  skinColor: '#b8784c',
   hairStyle: 0,
   hairColor: '#121114',
+  beardStyle: 'NONE',
   jerseyStyle: 'SHORT',
   bootColor: '#f59e0b',
 };
@@ -111,7 +115,11 @@ export function loadPrefs(): SavedPreferences {
       lightingPreset?: 'NIGHT' | 'SUNSET' | 'RAIN';
     };
     const timeOfDay =
-      parsed.timeOfDay ?? (parsed.lightingPreset === 'SUNSET' ? 'DAY' : DEFAULT_PREFS.timeOfDay);
+      parsed.timeOfDay === 'DAY' || parsed.timeOfDay === 'SUNSET' || parsed.timeOfDay === 'NIGHT'
+        ? parsed.timeOfDay
+        : parsed.lightingPreset === 'SUNSET'
+          ? 'SUNSET'
+          : DEFAULT_PREFS.timeOfDay;
     const weather =
       parsed.weather ?? (parsed.lightingPreset === 'RAIN' ? 'RAIN' : DEFAULT_PREFS.weather);
     const rawDur = parsed.duration as number | undefined;
@@ -141,9 +149,17 @@ export function loadPrefs(): SavedPreferences {
       stadiumStyle:
         parsed.stadiumStyle === 'TRAINING' ||
         parsed.stadiumStyle === 'CLASSIC' ||
-        parsed.stadiumStyle === 'MEGA'
+        parsed.stadiumStyle === 'MEGA' ||
+        parsed.stadiumStyle === 'CAULDRON' ||
+        parsed.stadiumStyle === 'COASTAL'
           ? parsed.stadiumStyle
           : DEFAULT_PREFS.stadiumStyle,
+      grassHeight:
+        parsed.grassHeight === 'SHORT' ||
+        parsed.grassHeight === 'NORMAL' ||
+        parsed.grassHeight === 'LONG'
+          ? parsed.grassHeight
+          : DEFAULT_PREFS.grassHeight,
     };
   } catch {
     return { ...DEFAULT_PREFS };

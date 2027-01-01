@@ -6,16 +6,20 @@ import {
   createFloodlightFlareTexture,
   createMicroGrassTextures,
   createRainSplashTexture,
+  createSmokePuffTexture,
+  createStandSeatTexture,
   heightCanvasToNormalTexture,
 } from './textures3d';
 import {
+  buildCauldronArena,
+  buildCoastalArena,
   buildMegaArena,
   buildTrainingComplex,
   type VenueBuildContext,
   type VenueHooks,
 } from './stadiumVariants3d';
 import { createCrowdHumanParts } from './player3d';
-import { FIELD, type GraphicsQuality, type StadiumStyle, type TimeOfDay, type Weather } from './types';
+import { FIELD, type GrassHeight, type GraphicsQuality, type StadiumStyle, type TimeOfDay, type Weather } from './types';
 
 export interface StadiumRig {
   group: THREE.Group;
@@ -38,7 +42,14 @@ export interface StadiumRig {
     clockText: string,
     isGoal?: boolean
   ) => void;
-  triggerGoalRipple: (side: 'LEFT' | 'RIGHT', z: number, y: number) => void;
+  triggerGoalRipple: (
+    side: 'LEFT' | 'RIGHT',
+    z: number,
+    y: number,
+    teamHex?: string,
+    accentHex?: string
+  ) => void;
+  setPitchWear?: (wear: number) => void;
   update: (dt: number, elapsed: number, goalBoost: number) => void;
   dispose: () => void;
 }
@@ -280,6 +291,41 @@ function createPitchPBRMaps(maxAnisotropy: number): PitchMaps {
   const wx = (x: number) => w / 2 + x * pxPerMeterX;
   const wz = (z: number) => h / 2 + z * pxPerMeterZ;
 
+  // Natural worn grass & sandy-loam patches in 6-yard goalmouths, penalty spots & kickoff circle
+  const paintTurfWear = (cxM: number, czM: number, rxPx: number, rzPx: number, intensity: number) => {
+    const px = wx(cxM);
+    const py = wz(czM);
+    aCtx.save();
+    aCtx.translate(px, py);
+    aCtx.scale(rxPx, rzPx);
+    const wg = aCtx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+    wg.addColorStop(0, `rgba(112, 102, 54, ${(0.34 * intensity).toFixed(3)})`);
+    wg.addColorStop(0.55, `rgba(88, 96, 44, ${(0.20 * intensity).toFixed(3)})`);
+    wg.addColorStop(1, 'rgba(88, 96, 44, 0)');
+    aCtx.fillStyle = wg;
+    aCtx.beginPath();
+    aCtx.arc(0, 0, 1, 0, Math.PI * 2);
+    aCtx.fill();
+    aCtx.restore();
+
+    rCtx.save();
+    rCtx.translate(px, py);
+    rCtx.scale(rxPx, rzPx);
+    const rg = rCtx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+    rg.addColorStop(0, `rgba(236, 236, 236, ${(0.48 * intensity).toFixed(3)})`);
+    rg.addColorStop(1, 'rgba(236, 236, 236, 0)');
+    rCtx.fillStyle = rg;
+    rCtx.beginPath();
+    rCtx.arc(0, 0, 1, 0, Math.PI * 2);
+    rCtx.fill();
+    rCtx.restore();
+  };
+  paintTurfWear(-FIELD.halfLength + 1.8, 0, 44, 62, 1.0);
+  paintTurfWear(FIELD.halfLength - 1.8, 0, 44, 62, 1.0);
+  paintTurfWear(-FIELD.halfLength + 11.0, 0, 17, 17, 0.72);
+  paintTurfWear(FIELD.halfLength - 11.0, 0, 17, 17, 0.72);
+  paintTurfWear(0, 0, 26, 26, 0.45);
+
   const drawLines = (ctx: CanvasRenderingContext2D, stroke: string, widthPx: number) => {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = widthPx;
@@ -481,7 +527,7 @@ function createNetTexture(repeatX: number, repeatY: number): THREE.CanvasTexture
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -703,7 +749,7 @@ function createVolumetricBeamMaterial(): THREE.ShaderMaterial {
   });
 }
 
-export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLASSIC'): StadiumRig {
+export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLASSIC', grassHeight: GrassHeight = 'NORMAL'): StadiumRig {
   const isClassic = style === 'CLASSIC';
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -729,6 +775,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   outer.rotation.x = -Math.PI / 2;
   outer.position.y = -0.12;
   outer.receiveShadow = true;
+  if (style === 'COASTAL') outer.visible = false; // Coastal island + animated GLSL ocean replace flat ground plane
   group.add(outer);
   disposables.push(outerGeo, outerMat);
 
@@ -748,6 +795,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   let lampSpotCount = 0;
   let treeTrunkMesh: THREE.InstancedMesh | null = null;
   let treeCanopyMesh: THREE.InstancedMesh | null = null;
+  let treeUpperCanopyMesh: THREE.InstancedMesh | null = null;
   let treeCoordCount = 0;
   let carBodyMesh: THREE.InstancedMesh | null = null;
   let carHeadMesh: THREE.InstancedMesh | null = null;
@@ -1060,7 +1108,9 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   }
   // Radial boulevard & outer neighborhood park trees
   for (let d = 88; d <= 220; d += 22) {
-    treeCoords.push([0, -d, 1.0 + cityRand() * 0.35]);
+    if (d < 96 || d > 188) {
+      treeCoords.push([0, -d, 1.0 + cityRand() * 0.35]);
+    }
     treeCoords.push([0, d, 1.0 + cityRand() * 0.35]);
     treeCoords.push([-d, 0, 1.0 + cityRand() * 0.35]);
     treeCoords.push([d, 0, 1.0 + cityRand() * 0.35]);
@@ -1077,6 +1127,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   treeCoordCount = treeCoords.length;
   treeTrunkMesh = new THREE.InstancedMesh(treeTrunkGeo, treeTrunkMat, treeCoords.length);
   treeCanopyMesh = new THREE.InstancedMesh(treeCanopyGeo, treeCanopyMat, treeCoords.length);
+  treeUpperCanopyMesh = new THREE.InstancedMesh(treeCanopyGeo, treeCanopyMat, treeCoords.length);
   const treeTints = [0x264f2c, 0x2f5f32, 0x1e4425, 0x3b6d38, 0x29562e];
 
   treeCoords.forEach(([tx, tz, sc], i) => {
@@ -1087,19 +1138,35 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     _m.compose(_p, _q, _sc);
     treeTrunkMesh!.setMatrixAt(i, _m);
 
+    const sx = sc * (0.95 + cityRand() * 0.25);
+    const sy = sc * (0.92 + cityRand() * 0.25);
+    const sz = sc * (0.95 + cityRand() * 0.25);
     _p.set(tx, 2.75 * sc - 0.12, tz);
-    _sc.set(sc * (0.95 + cityRand() * 0.25), sc * (0.92 + cityRand() * 0.25), sc * (0.95 + cityRand() * 0.25));
+    _sc.set(sx, sy, sz);
     _m.compose(_p, _q, _sc);
     treeCanopyMesh!.setMatrixAt(i, _m);
     _col.setHex(treeTints[i % treeTints.length]);
     treeCanopyMesh!.setColorAt(i, _col);
+
+    // Overlapping second upper-offset foliage cluster so city trees read as natural silhouettes
+    _e.set(0.18, cityRand() * Math.PI * 2, -0.15);
+    _q.setFromEuler(_e);
+    _p.set(tx + (cityRand() - 0.5) * 0.65 * sc, 3.65 * sc - 0.12, tz + (cityRand() - 0.5) * 0.65 * sc);
+    _sc.set(sx * 0.72, sy * 0.74, sz * 0.72);
+    _m.compose(_p, _q, _sc);
+    treeUpperCanopyMesh!.setMatrixAt(i, _m);
+    _col.setHex(treeTints[(i + 2) % treeTints.length]);
+    treeUpperCanopyMesh!.setColorAt(i, _col);
   });
   treeTrunkMesh.instanceMatrix.needsUpdate = true;
   treeCanopyMesh.instanceMatrix.needsUpdate = true;
+  treeUpperCanopyMesh.instanceMatrix.needsUpdate = true;
   if (treeCanopyMesh.instanceColor) treeCanopyMesh.instanceColor.needsUpdate = true;
+  if (treeUpperCanopyMesh.instanceColor) treeUpperCanopyMesh.instanceColor.needsUpdate = true;
   treeTrunkMesh.computeBoundingSphere();
   treeCanopyMesh.computeBoundingSphere();
-  group.add(treeTrunkMesh, treeCanopyMesh);
+  treeUpperCanopyMesh.computeBoundingSphere();
+  group.add(treeTrunkMesh, treeCanopyMesh, treeUpperCanopyMesh);
   disposables.push(treeTrunkGeo, treeTrunkMat, treeCanopyGeo, treeCanopyMat);
 
   // 3e. Animated Ring-Boulevard Traffic (Cars with Glowing Headlights & Taillights looping around Stadium)
@@ -1159,7 +1226,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   apron.position.y = -0.02;
   apron.receiveShadow = true;
   group.add(apron);
-  disposables.push(microGrass.detailMap, microGrass.normalMap, apronMicroDetail, apronMicroNormal, apronGeo, apronMat);
+  disposables.push(apronMicroDetail, apronMicroNormal, apronGeo, apronMat);
 
   // 5. Next-Gen PBR Playable Pitch Plane (clean mowed stripes + crisp lines + fine high-res tiled blades!)
   const pMaps = createPitchPBRMaps(maxAnisotropy);
@@ -1171,6 +1238,13 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     uMicroGrassNormal: { value: microGrass.normalMap },
     uMicroStrength: { value: 1.0 },
     uVelvetSheen: { value: 0.28 },
+    uRoofShadowStrength: { value: 0.0 },
+    uRainWetness: { value: 0.0 },
+    uRainTime: { value: 0.0 },
+    uPuddleSkyTint: { value: new THREE.Color(0x9ec0e0) },
+    uSnowCoverage: { value: 0.0 },
+    uSnowTint: { value: new THREE.Color(0xf4f9ff) },
+    uPitchWear: { value: 0.0 },
   };
   const pitchMat = new THREE.MeshPhysicalMaterial({
     map: pMaps.albedo,
@@ -1187,6 +1261,13 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     shader.uniforms.uMicroGrassNormal = pitchShaderUniforms.uMicroGrassNormal;
     shader.uniforms.uMicroStrength = pitchShaderUniforms.uMicroStrength;
     shader.uniforms.uVelvetSheen = pitchShaderUniforms.uVelvetSheen;
+    shader.uniforms.uRoofShadowStrength = pitchShaderUniforms.uRoofShadowStrength;
+    shader.uniforms.uRainWetness = pitchShaderUniforms.uRainWetness;
+    shader.uniforms.uRainTime = pitchShaderUniforms.uRainTime;
+    shader.uniforms.uPuddleSkyTint = pitchShaderUniforms.uPuddleSkyTint;
+    shader.uniforms.uSnowCoverage = pitchShaderUniforms.uSnowCoverage;
+    shader.uniforms.uSnowTint = pitchShaderUniforms.uSnowTint;
+    shader.uniforms.uPitchWear = pitchShaderUniforms.uPitchWear;
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -1196,57 +1277,44 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         uniform sampler2D uMicroGrassNormal;
         uniform float uMicroStrength;
         uniform float uVelvetSheen;
+        uniform float uRoofShadowStrength;
+        uniform float uRainWetness;
+        uniform float uRainTime;
+        uniform vec3 uPuddleSkyTint;
+        uniform float uSnowCoverage;
+        uniform vec3 uSnowTint;
+        uniform float uPitchWear;
 
-        float turfHash(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
+        float golacoPuddleField(vec2 uv) {
+          float w1 = sin(uv.x * 13.0 + uv.y * 5.0 + 0.6) * cos(uv.y * 10.5 - uv.x * 4.2);
+          float w2 = sin(uv.x * 23.0 - uv.y * 16.0 + 1.9) * cos(uv.x * 11.0 + uv.y * 19.0);
+          float w3 = sin((uv.x + uv.y) * 9.0 - 0.8);
+          return w1 * 0.48 + w2 * 0.32 + w3 * 0.2;
         }
 
-        float turfNoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          float a = turfHash(i);
-          float b = turfHash(i + vec2(1.0, 0.0));
-          float c = turfHash(i + vec2(0.0, 1.0));
-          float d = turfHash(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-        }
-
-        float turfFbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.58;
-          for (int i = 0; i < 2; i++) {
-            v += a * turfNoise(p);
-            p = p * 2.11 + vec2(13.1, 7.7);
-            a *= 0.45;
-          }
-          return v;
+        float golacoSnowField(vec2 uv) {
+          float n1 = sin(uv.x * 11.0 + uv.y * 7.0) * cos(uv.y * 9.0 - uv.x * 6.0);
+          float n2 = sin(uv.x * 29.0 - uv.y * 23.0 + 1.2) * cos(uv.x * 17.0 + uv.y * 27.0);
+          return clamp(0.5 + n1 * 0.32 + n2 * 0.18, 0.0, 1.0);
         }`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        // Multi-scale grass fiber detail: broadcast turf weave (far) + razor-sharp 1024px grass blades (Replay close-up)
+        // Dual-scale grass fiber detail: broadcast turf weave (far) + crisp grass blades (close-up)
         vec2 microUvFar = vMapUv * vec2(26.0, 16.5) + vec2(0.17, 0.31);
-        vec2 microUvA = vMapUv * vec2(82.0, 52.0);
-        vec2 microUvB = vMapUv * vec2(174.0, 112.0) + vec2(0.41, 0.73);
+        vec2 microUvA = vMapUv * vec2(84.0, 54.0);
         float lumFar = dot(texture2D( uMicroGrassMap, microUvFar ).rgb, vec3(0.3, 0.59, 0.11));
         float lumA = dot(texture2D( uMicroGrassMap, microUvA ).rgb, vec3(0.3, 0.59, 0.11));
-        float lumB = dot(texture2D( uMicroGrassMap, microUvB ).rgb, vec3(0.3, 0.59, 0.11));
 
         float camDistFactor = clamp(max(fwidth(vMapUv.x), fwidth(vMapUv.y)) * 420.0, 0.0, 1.0);
-        float closeLum = lumA * 0.62 + lumB * 0.38;
-        float farLum = lumFar * 0.68 + lumA * 0.32;
-        float bladeLum = mix(closeLum, farLum, camDistFactor * 0.72);
+        float bladeLum = mix(lumA, lumFar * 0.68 + lumA * 0.32, camDistFactor * 0.72);
         float bladeGrain = clamp(1.0 + (bladeLum - 0.50) * (1.34 * uMicroStrength), 0.64, 1.35);
 
-        // Anisotropic directional grass-weave fBm visible from broadcast cameras (zero circular spots or divots!)
-        float weaveFine = turfFbm(vec2(vMapUv.x * 280.0, vMapUv.y * 78.0));
-        float weaveBroad = turfFbm(vec2(vMapUv.x * 115.0, vMapUv.y * 28.0) + vec2(4.2, 1.9));
-        float turfWeave = weaveFine * 0.58 + weaveBroad * 0.42;
-        vec3 organicTurfTint = mix(vec3(0.92, 0.95, 0.90), vec3(1.04, 1.06, 0.96), clamp((turfWeave - 0.25) * 1.9, 0.0, 1.0));
+        // Lightweight directional grass-weave variation (zero per-pixel fBm noise!)
+        float weaveWave = 0.5 + 0.28 * sin(vMapUv.x * 165.0 + vMapUv.y * 24.0) + 0.22 * sin(vMapUv.x * 68.0 - vMapUv.y * 42.0);
+        float turfWeave = mix(weaveWave, lumFar, 0.55);
+        vec3 organicTurfTint = mix(vec3(0.93, 0.96, 0.91), vec3(1.04, 1.06, 0.96), clamp((turfWeave - 0.28) * 1.65, 0.0, 1.0));
 
         float chalkMask = smoothstep(0.32, 0.62, dot(diffuseColor.rgb, vec3(0.3, 0.58, 0.12)));
         vec3 grassCombined = organicTurfTint * bladeGrain;
@@ -1261,49 +1329,123 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         float stripePhase = step(0.5, fract(fieldU * 9.0));
         float mowNap = mix(-1.0, 1.0, stripePhase);
         float mowDot = clamp(dot(V, vec3(0.75 * mowNap, 0.45, 0.32)), 0.0, 1.0);
-        float rollerWave = sin(fieldU * 9.0 * 6.2831853 * 6.0 + weaveFine * 2.2) * 0.5 + 0.5;
+        float rollerWave = sin(fieldU * 9.0 * 6.2831853 * 6.0 + weaveWave * 2.1) * 0.5 + 0.5;
         float bladeFresnel = pow(1.0 - max(0.0, dot(N, V)), 2.0);
         float grassOnly = (1.0 - chalkMask * 0.78) * inFieldX * inFieldY;
         diffuseColor.rgb *= mix(0.935, 1.065, mowDot * grassOnly + 0.5 * (1.0 - grassOnly));
         diffuseColor.rgb *= mix(1.0, 0.982 + 0.036 * rollerWave, grassOnly);
-        diffuseColor.rgb += vec3(0.08, 0.13, 0.03) * bladeFresnel * (uVelvetSheen * 1.18) * (1.0 - chalkMask * 0.82);`
+        diffuseColor.rgb += vec3(0.08, 0.13, 0.03) * bladeFresnel * (uVelvetSheen * 1.18) * (1.0 - chalkMask * 0.82);
+
+        // Progressive match turf wear in goalmouth boxes, penalty spots, center circle & wing tracks
+        if (uPitchWear > 0.01) {
+          float fy = abs(vMapUv.y - 0.5) * 2.0;
+          float fxEdge = min(abs(vMapUv.x - 0.095), abs(vMapUv.x - 0.905));
+          float goalmouthWear = smoothstep(0.115, 0.015, fxEdge) * smoothstep(0.28, 0.06, fy);
+          float penSpotWear = smoothstep(0.055, 0.012, min(length(vMapUv - vec2(0.158, 0.5)), length(vMapUv - vec2(0.842, 0.5))));
+          float centerWear = smoothstep(0.14, 0.03, length((vMapUv - vec2(0.5)) * vec2(1.0, 0.72))) * 0.58;
+          float wingTrack = smoothstep(0.56, 0.88, fy) * smoothstep(0.96, 0.82, fy) * smoothstep(0.45, 0.12, abs(vMapUv.x - 0.5)) * 0.34;
+          float patchNoise = clamp(0.55 + 0.25 * sin(vMapUv.x * 68.0 + lumFar * 4.0) + 0.20 * cos(vMapUv.y * 54.0 - lumA * 5.0), 0.15, 1.0);
+          float scuffed = clamp((goalmouthWear + penSpotWear + centerWear + wingTrack) * patchNoise * uPitchWear * (1.0 - chalkMask * 0.88), 0.0, 0.72);
+          vec3 soilCol = mix(vec3(0.36, 0.31, 0.16), vec3(0.24, 0.18, 0.10), uRainWetness);
+          diffuseColor.rgb = mix(diffuseColor.rgb, soilCol * (0.85 + 0.30 * bladeGrain), scuffed);
+        }
+
+        // Rain puddle darkening + reflective sky glaze (zero extra draw calls!)
+        float gPuddleMask = 0.0;
+        if (uRainWetness > 0.01) {
+          float pField = golacoPuddleField(vMapUv);
+          gPuddleMask = smoothstep(0.16, 0.42, pField) * uRainWetness * (1.0 - chalkMask * 0.65);
+          diffuseColor.rgb *= mix(1.0, 0.74, uRainWetness * (1.0 - chalkMask * 0.5));
+          float puddleFresnel = pow(1.0 - max(0.0, dot(N, V)), 2.4);
+          vec3 waterTint = mix(diffuseColor.rgb * 0.62, uPuddleSkyTint, 0.28 + 0.46 * puddleFresnel);
+          diffuseColor.rgb = mix(diffuseColor.rgb, waterTint, gPuddleMask * (0.48 + 0.34 * puddleFresnel));
+        }
+
+        // Subtle frost & edge snow drifts (keeps center pitch emerald green & chalk lines 100% crisp!)
+        if (uSnowCoverage > 0.01) {
+          vec2 cDist = abs(vMapUv - vec2(0.5)) * 2.0;
+          float edgeDrift = smoothstep(0.62, 0.99, max(cDist.x * 0.94, cDist.y * 1.04));
+          float sPatch = golacoSnowField(vMapUv);
+          float centerDust = smoothstep(0.68, 0.95, sPatch + (bladeLum - 0.5) * 0.22) * 0.28;
+          float edgeFrost = smoothstep(0.28, 0.78, sPatch * 0.75 + edgeDrift * 0.65) * edgeDrift * 0.72;
+          float lineProtect = 1.0 - smoothstep(0.18, 0.42, chalkMask);
+          float snowMask = clamp((centerDust + edgeFrost) * uSnowCoverage * lineProtect, 0.0, 0.58);
+          float glint = pow(max(0.0, sin(vMapUv.x * 420.0 + lumA * 18.0) * sin(vMapUv.y * 280.0 - lumFar * 14.0)), 6.0);
+          vec3 snowCol = uSnowTint * (0.88 + 0.12 * sPatch) + vec3(0.20) * glint * bladeFresnel;
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowMask);
+          // Slightly brighten chalk lines in snow so markings remain super sharp from broadcast view
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.99, 1.0), chalkMask * uSnowCoverage * 0.45);
+        }
+
+        // Daytime broadcast stadium-canopy roof shadow falling softly across outer pitch margins
+        if (uRoofShadowStrength > 0.005) {
+          float roofN = smoothstep(0.24, 0.05, vMapUv.y);
+          float roofW = smoothstep(0.16, 0.03, vMapUv.x) * 0.82;
+          float roofE = smoothstep(0.84, 0.97, vMapUv.x) * 0.55;
+          float roofShade = clamp(max(roofN, max(roofW, roofE)), 0.0, 1.0);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.74, 0.78), roofShade * uRoofShadowStrength);
+        }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        float roughWave = turfFbm(vec2(vMapUv.x * 92.0, vMapUv.y * 24.0));
-        roughnessFactor = clamp(roughnessFactor + (roughWave - 0.5) * 0.12, 0.25, 0.98);`
+        float roughWave = 0.5 + 0.5 * sin(vMapUv.x * 112.0 + vMapUv.y * 28.0);
+        roughnessFactor = clamp(roughnessFactor + (roughWave - 0.5) * 0.10, 0.25, 0.98);
+        if (uPitchWear > 0.01) {
+          float fyR = abs(vMapUv.y - 0.5) * 2.0;
+          float gWearR = smoothstep(0.115, 0.015, min(abs(vMapUv.x - 0.095), abs(vMapUv.x - 0.905))) * smoothstep(0.28, 0.06, fyR);
+          roughnessFactor = clamp(roughnessFactor + gWearR * uPitchWear * (0.14 - uRainWetness * 0.35), 0.15, 0.99);
+        }
+        if (uRainWetness > 0.01) {
+          float rPuddle = smoothstep(0.16, 0.42, golacoPuddleField(vMapUv)) * uRainWetness;
+          roughnessFactor = mix(roughnessFactor, 0.07, rPuddle);
+        }`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#ifdef USE_NORMALMAP_TANGENTSPACE
           vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
           vec3 microNFar = texture2D( uMicroGrassNormal, vNormalMapUv * vec2(26.0, 16.5) + vec2(0.17, 0.31) ).xyz * 2.0 - 1.0;
-          vec3 microNA = texture2D( uMicroGrassNormal, vNormalMapUv * vec2(82.0, 52.0) ).xyz * 2.0 - 1.0;
-          vec3 microNB = texture2D( uMicroGrassNormal, vNormalMapUv * vec2(174.0, 112.0) + vec2(0.41, 0.73) ).xyz * 2.0 - 1.0;
+          vec3 microNA = texture2D( uMicroGrassNormal, vNormalMapUv * vec2(84.0, 54.0) ).xyz * 2.0 - 1.0;
           float farWeight = clamp(max(fwidth(vNormalMapUv.x), fwidth(vNormalMapUv.y)) * 420.0, 0.0, 1.0);
-          vec2 closeN = microNA.xy * 0.64 + microNB.xy * 0.36;
-          vec2 microN = mix(closeN, microNFar.xy * 0.72 + microNA.xy * 0.28, farWeight * 0.75);
+          vec2 microN = mix(microNA.xy, microNFar.xy * 0.72 + microNA.xy * 0.28, farWeight * 0.75);
           #if defined( USE_PACKED_NORMALMAP )
             mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
           #endif
-          mapN.xy = mapN.xy * normalScale + microN * (0.82 * uMicroStrength);
+          vec2 bladeGrad = mapN.xy * normalScale + microN * (0.82 * uMicroStrength);
+          if (uRainWetness > 0.01) {
+            float nPuddle = smoothstep(0.16, 0.42, golacoPuddleField(vNormalMapUv)) * uRainWetness;
+            // Concentric animated raindrop ripples inside puddles
+            vec2 rCell1 = fract(vNormalMapUv * vec2(26.0, 16.5)) - 0.5;
+            float rPhase1 = fract(uRainTime * 1.15 + dot(floor(vNormalMapUv * vec2(26.0, 16.5)), vec2(0.37, 0.73)));
+            float d1 = length(rCell1);
+            float ring1 = sin((d1 - rPhase1 * 0.48) * 38.0) * exp(-abs(d1 - rPhase1 * 0.48) * 14.0) * (1.0 - rPhase1);
+            vec2 rCell2 = fract(vNormalMapUv * vec2(19.0, 12.0) + 0.41) - 0.5;
+            float rPhase2 = fract(uRainTime * 0.92 + dot(floor(vNormalMapUv * vec2(19.0, 12.0) + 0.41), vec2(0.53, 0.29)));
+            float d2 = length(rCell2);
+            float ring2 = sin((d2 - rPhase2 * 0.46) * 34.0) * exp(-abs(d2 - rPhase2 * 0.46) * 14.0) * (1.0 - rPhase2);
+            vec2 rippleGrad = normalize(rCell1 + 0.0001) * ring1 * 0.16 + normalize(rCell2 + 0.0001) * ring2 * 0.14;
+            mapN.xy = mix(bladeGrad, rippleGrad, nPuddle);
+          } else {
+            mapN.xy = bladeGrad;
+          }
           normal = normalize( tbn * mapN );
         #endif`
       );
   };
-  pitchMat.customProgramCacheKey = () => 'stadium_turf_micro_v7';
+  pitchMat.customProgramCacheKey = () => 'stadium_turf_micro_v11';
   const pitchMesh = new THREE.Mesh(pitchGeo, pitchMat);
   pitchMesh.rotation.x = -Math.PI / 2;
   pitchMesh.receiveShadow = true;
   group.add(pitchMesh);
   disposables.push(pMaps.albedo, pMaps.roughness, pMaps.rainRoughness, pMaps.normal, pitchGeo, pitchMat);
 
-  // 6. Real Swaying Crossed 3D Grass Blade Clusters (InstancedMesh + GLSL wind wave!)
-  const tuftCount = 1550;
+  // 6. Real Swaying Crossed 3D Grass Blade Clusters (InstancedMesh + GLSL wind wave + natural density!)
+  const tuftCount = grassHeight === 'LONG' ? 3200 : grassHeight === 'SHORT' ? 1400 : 2200;
+  const heightScale = grassHeight === 'LONG' ? 1.45 : grassHeight === 'SHORT' ? 0.65 : 1.0;
   const makeCrossTuftGeo = () => {
-    const w = 0.17;
-    const h = 0.26;
+    const w = 0.16;
+    const h = 0.24;
     const cos = Math.cos(Math.PI / 3);
     const sin = Math.sin(Math.PI / 3);
     const positions = new Float32Array([
@@ -1335,54 +1477,106 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     vertexShader: `
       uniform float uTime;
       varying vec2 vUv;
+      varying vec3 vInstTint;
+      varying float vCamDist;
       void main() {
         vUv = uv;
+        #ifdef USE_INSTANCING_COLOR
+          vInstTint = instanceColor;
+        #else
+          vInstTint = vec3(1.0);
+        #endif
         vec3 pos = position;
         #ifdef USE_INSTANCING
           vec4 wp = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          float sway = sin(uTime * 2.4 + wp.x * 0.28 + wp.z * 0.19) * 0.055 * uv.y;
+          float sway = sin(uTime * 2.4 + wp.x * 0.28 + wp.z * 0.19) * 0.052 * uv.y;
           pos.x += sway;
-          gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(pos, 1.0);
+          pos.z += cos(uTime * 1.9 + wp.x * 0.17 - wp.z * 0.23) * 0.024 * uv.y;
+          vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(pos, 1.0);
+          vCamDist = length(mv.xyz);
+          gl_Position = projectionMatrix * mv;
         #else
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+          vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+          vCamDist = length(mv.xyz);
+          gl_Position = projectionMatrix * mv;
         #endif
       }
     `,
     fragmentShader: `
       uniform vec3 uTint;
       varying vec2 vUv;
+      varying vec3 vInstTint;
+      varying float vCamDist;
       void main() {
-        float taper = 1.0 - smoothstep(0.0, 0.45, abs(vUv.x - 0.5)) * (0.4 + 0.6 * vUv.y);
-        if (taper < 0.28) discard;
-        vec3 col = mix(uTint * 0.52, uTint * 1.24, vUv.y);
+        // Gentle distance culling fade so distant blades never shimmer
+        float distFade = 1.0 - smoothstep(42.0, 76.0, vCamDist);
+        if (distFade < 0.05) discard;
+        float taper = 1.0 - smoothstep(0.0, 0.45, abs(vUv.x - 0.5)) * (0.42 + 0.58 * vUv.y);
+        if (taper * distFade < 0.24) discard;
+        vec3 baseTint = uTint * vInstTint;
+        vec3 col = mix(baseTint * 0.50, baseTint * 1.28, vUv.y);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
   const grassTufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
   grassTufts.frustumCulled = false;
+  const _tuftCol = new THREE.Color();
   for (let i = 0; i < tuftCount; i++) {
     let gx = 0;
     let gz = 0;
-    // Concentrate tufts along the sidelines & apron edge for maximum visual richness
-    if (i < tuftCount * 0.6) {
+    let onPlayable = false;
+    const r = i / tuftCount;
+    if (r < 0.28) {
+      // Lush sideline touchlines & apron edges
       gx = (Math.random() - 0.5) * (FIELD.halfLength * 2 + 8);
       const side = Math.random() < 0.5 ? -1 : 1;
-      gz = side * (FIELD.halfWidth + 0.35 + Math.random() * 3.4);
-    } else {
+      gz = side * (FIELD.halfWidth + 0.15 + Math.random() * 3.6);
+    } else if (r < 0.44) {
+      // Lush goal-line & behind-goal aprons
       const side = Math.random() < 0.5 ? -1 : 1;
-      gx = side * (FIELD.halfLength + 0.4 + Math.random() * 3.6);
+      gx = side * (FIELD.halfLength + 0.15 + Math.random() * 3.8);
       gz = (Math.random() - 0.5) * (FIELD.halfWidth * 2 + 4);
+    } else if (r < 0.68) {
+      // Penalty boxes & goalmouths (short crisp blades right under close-up replays!)
+      onPlayable = true;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      gx = side * (FIELD.halfLength - Math.random() * 17.5);
+      gz = (Math.random() - 0.5) * 34;
+    } else if (r < 0.80) {
+      // Midfield circle & central corridor
+      onPlayable = true;
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.sqrt(Math.random()) * 13.5;
+      gx = Math.cos(ang) * rad;
+      gz = Math.sin(ang) * rad;
+    } else {
+      // Natural scattered patches across the playable pitch
+      onPlayable = true;
+      gx = (Math.random() - 0.5) * (FIELD.halfLength * 2 - 2);
+      gz = (Math.random() - 0.5) * (FIELD.halfWidth * 2 - 2);
     }
     _p.set(gx, 0.0, gz);
     _e.set(0, Math.random() * Math.PI, 0);
     _q.setFromEuler(_e);
-    const s = 0.72 + Math.random() * 0.7;
-    _sc.set(s, s * (0.8 + Math.random() * 0.55), s);
+    const s = onPlayable ? 0.66 + Math.random() * 0.44 : 0.74 + Math.random() * 0.72;
+    const hScale = (onPlayable ? 0.36 + Math.random() * 0.24 : 0.78 + Math.random() * 0.56) * heightScale;
+    _sc.set(s, s * hScale, s);
     _m.compose(_p, _q, _sc);
     grassTufts.setMatrixAt(i, _m);
+    // Subtle mowed-stripe & organic emerald/olive color variation
+    const stripeBoost = Math.floor((gx + FIELD.halfLength) / 5.25) % 2 === 0 ? 1.07 : 0.91;
+    const warmShift = 0.90 + Math.random() * 0.22;
+    _tuftCol.setRGB(
+      stripeBoost * warmShift,
+      stripeBoost * (0.94 + Math.random() * 0.16),
+      stripeBoost * (0.86 + Math.random() * 0.16),
+    );
+    grassTufts.setColorAt(i, _tuftCol);
   }
   grassTufts.instanceMatrix.needsUpdate = true;
+  if (grassTufts.instanceColor) grassTufts.instanceColor.needsUpdate = true;
+  grassTufts.computeBoundingSphere();
   group.add(grassTufts);
   disposables.push(tuftGeo, tuftMat);
 
@@ -1422,78 +1616,236 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     disposables.push(adTex, adMat, sideAdGeo, endAdGeo, southCurbGeo);
   }
 
-  // 8. Sideline Glass Dugouts + Reserve Warm-up Cones + Broadcast TV Tripods
-  const benchFrameMat = new THREE.MeshStandardMaterial({ color: 0x263442, roughness: 0.3, metalness: 0.85 });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc8e4ff,
+  // 8. Sculpted Curved Acrylic Dugouts + Illuminated Player Tunnel + Organic Press Photographers & Pro TV Cameras
+  const benchFrameMat = new THREE.MeshStandardMaterial({ color: 0x263442, roughness: 0.28, metalness: 0.86 });
+  const benchTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.24, metalness: 0.88 });
+  const benchBaseMat = new THREE.MeshStandardMaterial({ color: 0x16202a, roughness: 0.72, metalness: 0.25 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xd4ecff,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.34,
     roughness: 0.06,
-    metalness: 0.15,
-    clearcoat: 1.0,
+    metalness: 0.24,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  const benchRoofGeo = new THREE.BoxGeometry(8.8, 0.14, 2.0);
-  const benchBackGeo = new THREE.BoxGeometry(8.8, 2.1, 0.12);
-  const benchSeatGeo = new THREE.BoxGeometry(0.64, 0.44, 0.58);
-  disposables.push(benchFrameMat, glassMat, benchRoofGeo, benchBackGeo, benchSeatGeo);
+
+  // Curved aerodynamic acrylic canopy shell extruded across the 8.8m dugout width
+  const canopyShape = new THREE.Shape();
+  canopyShape.moveTo(-1.05, 0.0);
+  canopyShape.lineTo(-1.05, 1.38);
+  canopyShape.quadraticCurveTo(-0.96, 2.18, 0.22, 2.24);
+  canopyShape.lineTo(0.92, 2.08);
+  canopyShape.lineTo(0.90, 2.0);
+  canopyShape.lineTo(0.22, 2.14);
+  canopyShape.quadraticCurveTo(-0.88, 2.08, -0.96, 1.38);
+  canopyShape.lineTo(-0.96, 0.0);
+  canopyShape.closePath();
+  const curvedCanopyGeo = new THREE.ExtrudeGeometry(canopyShape, {
+    depth: 8.8,
+    bevelEnabled: false,
+    curveSegments: 10,
+  });
+  curvedCanopyGeo.translate(0, 0, -4.4);
+  // Rotate -90° around Y so the solid vertical back wall sits at -Z (behind seats) and the curved hood faces +Z (pitch)!
+  curvedCanopyGeo.rotateY(-Math.PI / 2);
+
+  // Sleek curved metallic end-rib arch framing the dugout
+  const ribShape = new THREE.Shape();
+  ribShape.moveTo(-1.08, 0.0);
+  ribShape.lineTo(-1.08, 1.38);
+  ribShape.quadraticCurveTo(-0.98, 2.22, 0.24, 2.28);
+  ribShape.lineTo(0.95, 2.11);
+  ribShape.lineTo(0.91, 1.97);
+  ribShape.lineTo(0.22, 2.13);
+  ribShape.quadraticCurveTo(-0.86, 2.07, -0.94, 1.38);
+  ribShape.lineTo(-0.94, 0.0);
+  ribShape.closePath();
+  const canopyRibGeo = new THREE.ExtrudeGeometry(ribShape, {
+    depth: 0.1,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.015,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  canopyRibGeo.translate(0, 0, -0.05);
+  canopyRibGeo.rotateY(-Math.PI / 2);
+
+  // Contoured racing-style bucket seat (cushion + angled backrest + headrest + bolsters)
+  const seatBaseGeo = new THREE.BoxGeometry(0.56, 0.12, 0.50);
+  const seatBackGeo = new THREE.BoxGeometry(0.52, 0.68, 0.11);
+  seatBackGeo.rotateX(-0.14);
+  seatBackGeo.translate(0, 0.36, -0.22);
+  const seatHeadGeo = new THREE.BoxGeometry(0.32, 0.20, 0.11);
+  seatHeadGeo.translate(0, 0.78, -0.27);
+  const seatBolsterGeo = new THREE.BoxGeometry(0.08, 0.52, 0.18);
+  const plinthGeo = new THREE.BoxGeometry(8.9, 0.16, 1.85);
+  disposables.push(
+    benchFrameMat,
+    benchTrimMat,
+    benchBaseMat,
+    glassMat,
+    curvedCanopyGeo,
+    canopyRibGeo,
+    seatBaseGeo,
+    seatBackGeo,
+    seatHeadGeo,
+    seatBolsterGeo,
+    plinthGeo
+  );
 
   const dugoutSeatMats: THREE.MeshStandardMaterial[] = [];
   const buildDugout = (xCenter: number, seatColor: number) => {
     const dg = new THREE.Group();
     dg.position.set(xCenter, 0, -FIELD.halfWidth - 2.35);
-    const back = new THREE.Mesh(benchBackGeo, glassMat);
-    back.position.set(0, 1.05, -0.84);
-    const roof = new THREE.Mesh(benchRoofGeo, glassMat);
-    roof.position.set(0, 2.15, -0.05);
-    roof.rotation.x = 0.16;
-    const frameGeo = new THREE.BoxGeometry(0.12, 2.15, 0.12);
-    [-4.3, -1.4, 1.4, 4.3].forEach((fx) => {
-      const f = new THREE.Mesh(frameGeo, benchFrameMat);
-      f.position.set(fx, 1.08, -0.86);
-      dg.add(f);
+
+    const plinth = new THREE.Mesh(plinthGeo, benchBaseMat);
+    plinth.position.set(0, 0.08, -0.18);
+    dg.add(plinth);
+
+    const canopy = new THREE.Mesh(curvedCanopyGeo, glassMat);
+    canopy.position.set(0, 0.1, 0);
+    dg.add(canopy);
+
+    [-4.36, -1.45, 1.45, 4.36].forEach((fx) => {
+      const rib = new THREE.Mesh(canopyRibGeo, benchFrameMat);
+      rib.position.set(fx, 0.1, 0);
+      dg.add(rib);
     });
-    const seatMat = new THREE.MeshStandardMaterial({ color: seatColor, roughness: 0.48 });
+
+    const seatMat = new THREE.MeshStandardMaterial({ color: seatColor, roughness: 0.42, metalness: 0.12 });
     dugoutSeatMats.push(seatMat);
     for (let i = -3; i <= 3; i++) {
-      const s = new THREE.Mesh(benchSeatGeo, seatMat);
-      s.position.set(i * 1.08, 0.45, -0.35);
-      dg.add(s);
+      const seat = new THREE.Group();
+      seat.position.set(i * 1.08, 0.42, -0.35);
+      const cushion = new THREE.Mesh(seatBaseGeo, seatMat);
+      const back = new THREE.Mesh(seatBackGeo, seatMat);
+      const head = new THREE.Mesh(seatHeadGeo, benchBaseMat);
+      const bL = new THREE.Mesh(seatBolsterGeo, seatMat);
+      bL.position.set(-0.25, 0.28, -0.14);
+      const bR = new THREE.Mesh(seatBolsterGeo, seatMat);
+      bR.position.set(0.25, 0.28, -0.14);
+      seat.add(cushion, back, head, bL, bR);
+      dg.add(seat);
     }
-    dg.add(back, roof);
     group.add(dg);
-    disposables.push(frameGeo, seatMat);
+    disposables.push(seatMat);
   };
   buildDugout(-11.5, 0xf5b700);
   buildDugout(11.5, 0xc81e2b);
 
-  // Player Tunnel with red carpet & illuminated archway (stadium venues only)
+  // Illuminated Architectural Player Tunnel with stepped ramp, glowing LED arch & crest carpet
   if (style !== 'TRAINING') {
-    const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x070c12, roughness: 0.92 });
-    const tunnelArchMat = new THREE.MeshStandardMaterial({ color: 0x2a3b4e, roughness: 0.4, metalness: 0.5 });
-    const carpetMat = new THREE.MeshStandardMaterial({ color: 0x991b22, roughness: 0.85 });
-    const tunnelGeo = new THREE.BoxGeometry(7.0, 3.4, 2.8);
-    const tunnel = new THREE.Mesh(tunnelGeo, tunnelMat);
-    tunnel.position.set(0, 1.7, -adOffZ - 1.7);
-    const archGeo = new THREE.BoxGeometry(7.9, 0.62, 3.2);
-    const arch = new THREE.Mesh(archGeo, tunnelArchMat);
-    arch.position.set(0, 3.55, -adOffZ - 1.6);
-    const carpetGeo = new THREE.PlaneGeometry(3.8, 4.6);
+    const tunnelDarkMat = new THREE.MeshStandardMaterial({ color: 0x091018, roughness: 0.94 });
+    const tunnelShellMat = new THREE.MeshStandardMaterial({ color: 0x263547, roughness: 0.34, metalness: 0.62 });
+    const tunnelTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.26, metalness: 0.82 });
+    const tunnelLedMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e6,
+      emissive: 0xffe4a8,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+    });
+    const carpetMat = new THREE.MeshStandardMaterial({ color: 0x991b22, roughness: 0.88 });
+    const carpetEdgeMat = new THREE.MeshStandardMaterial({ color: 0xf5b700, roughness: 0.65 });
+
+    const tg = new THREE.Group();
+    tg.position.set(0, 0, -adOffZ - 1.7);
+
+    // Side structural portal walls & recessed interior backing
+    const sideWallGeo = new THREE.BoxGeometry(0.85, 3.55, 3.2);
+    const backWallGeo = new THREE.BoxGeometry(6.4, 3.3, 0.35);
+    const archHeaderGeo = new THREE.BoxGeometry(8.3, 0.72, 3.5);
+    const ledStripGeo = new THREE.BoxGeometry(6.3, 0.14, 0.18);
+    const ledSideGeo = new THREE.BoxGeometry(0.14, 3.0, 0.18);
+    const stepGeo = new THREE.BoxGeometry(4.4, 0.16, 0.62);
+
+    const wL = new THREE.Mesh(sideWallGeo, tunnelShellMat);
+    wL.position.set(-3.55, 1.78, 0);
+    const wR = new THREE.Mesh(sideWallGeo, tunnelShellMat);
+    wR.position.set(3.55, 1.78, 0);
+    const back = new THREE.Mesh(backWallGeo, tunnelDarkMat);
+    back.position.set(0, 1.65, -1.35);
+    const header = new THREE.Mesh(archHeaderGeo, tunnelTrimMat);
+    header.position.set(0, 3.68, 0.08);
+    const ledTop = new THREE.Mesh(ledStripGeo, tunnelLedMat);
+    ledTop.position.set(0, 3.24, 1.48);
+    const ledL = new THREE.Mesh(ledSideGeo, tunnelLedMat);
+    ledL.position.set(-3.08, 1.68, 1.48);
+    const ledR = new THREE.Mesh(ledSideGeo, tunnelLedMat);
+    ledR.position.set(3.08, 1.68, 1.48);
+    const roofBay1 = new THREE.Mesh(ledStripGeo, tunnelLedMat);
+    roofBay1.position.set(0, 3.22, 0.35);
+    const roofBay2 = new THREE.Mesh(ledStripGeo, tunnelLedMat);
+    roofBay2.position.set(0, 3.22, -0.65);
+
+    tg.add(wL, wR, back, header, ledTop, ledL, ledR, roofBay1, roofBay2);
+    for (let s = 0; s < 3; s++) {
+      const step = new THREE.Mesh(stepGeo, tunnelShellMat);
+      step.position.set(0, 0.08 + s * 0.14, 0.4 - s * 0.56);
+      tg.add(step);
+    }
+    group.add(tg);
+
+    const carpetGeo = new THREE.PlaneGeometry(3.8, 4.8);
     const carpet = new THREE.Mesh(carpetGeo, carpetMat);
     carpet.rotation.x = -Math.PI / 2;
-    carpet.position.set(0, 0.025, -FIELD.halfWidth - 2.3);
-    group.add(tunnel, arch, carpet);
-    disposables.push(tunnelMat, tunnelArchMat, carpetMat, tunnelGeo, archGeo, carpetGeo);
+    carpet.position.set(0, 0.025, -FIELD.halfWidth - 2.35);
+    const trimGeo = new THREE.PlaneGeometry(0.16, 4.8);
+    const trimL = new THREE.Mesh(trimGeo, carpetEdgeMat);
+    trimL.rotation.x = -Math.PI / 2;
+    trimL.position.set(-1.92, 0.028, -FIELD.halfWidth - 2.35);
+    const trimR = new THREE.Mesh(trimGeo, carpetEdgeMat);
+    trimR.rotation.x = -Math.PI / 2;
+    trimR.position.set(1.92, 0.028, -FIELD.halfWidth - 2.35);
+    group.add(carpet, trimL, trimR);
+
+    disposables.push(
+      tunnelDarkMat,
+      tunnelShellMat,
+      tunnelTrimMat,
+      tunnelLedMat,
+      carpetMat,
+      carpetEdgeMat,
+      sideWallGeo,
+      backWallGeo,
+      archHeaderGeo,
+      ledStripGeo,
+      ledSideGeo,
+      stepGeo,
+      carpetGeo,
+      trimGeo
+    );
   }
 
-  // Behind-goal Broadcast TV Cameras & Pyro Spark Cannons
-  const camBodyGeo = new THREE.BoxGeometry(0.45, 0.42, 0.85);
-  const camLegGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.3, 6);
-  const camLensGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.35, 10);
+  // Behind-goal Broadcast TV Cameras (splayed tripod + fluid head + matte-box + tally LED) & Organic Press Photographers
+  const camBodyGeo = new THREE.BoxGeometry(0.42, 0.36, 0.78);
+  const camLegGeo = new THREE.CylinderGeometry(0.025, 0.032, 1.48, 6);
+  const camHeadGeo = new THREE.BoxGeometry(0.28, 0.18, 0.32);
+  const camLensGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.38, 12);
   camLensGeo.rotateX(Math.PI / 2);
-  const camMat = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.35, metalness: 0.7 });
+  const matteBoxGeo = new THREE.BoxGeometry(0.32, 0.24, 0.14);
+  const tallyGeo = new THREE.SphereGeometry(0.035, 8, 6);
+  const camMat = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.32, metalness: 0.76 });
+  const lensGlassMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.08, metalness: 0.85 });
+  const tallyMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
   const pyroBoxGeo = new THREE.BoxGeometry(0.65, 0.42, 0.65);
   const pyroGlowMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.4, metalness: 0.8 });
+
+  // Composite organic crouching press photographer silhouette (zero boxy block torso!)
+  const photogStoolGeo = new THREE.CylinderGeometry(0.18, 0.21, 0.44, 10);
+  const photogTorsoGeo = new THREE.CapsuleGeometry(0.17, 0.28, 6, 10);
+  const photogArmGeo = new THREE.CapsuleGeometry(0.055, 0.24, 5, 8);
+  photogArmGeo.rotateX(Math.PI * 0.42);
+  const photogLegGeo = new THREE.CapsuleGeometry(0.075, 0.26, 5, 8);
+  photogLegGeo.rotateX(Math.PI * 0.25);
+  const photogHeadGeo = new THREE.SphereGeometry(0.125, 12, 10);
+  const capBrimGeo = new THREE.CylinderGeometry(0.128, 0.128, 0.03, 12, 1, false, -Math.PI * 0.5, Math.PI);
+  const monopodGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.92, 6);
+  const photogBibMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.72 });
+  const photogPantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86 });
+  const photogSkinMat = new THREE.MeshStandardMaterial({ color: 0xd9a075, roughness: 0.58 });
+  const photogCapMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78 });
 
   [
     [-FIELD.halfLength - 3.0, -7.8, Math.PI / 2],
@@ -1504,20 +1856,130 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     const cg = new THREE.Group();
     cg.position.set(cx, 0, cz);
     cg.rotation.y = rotY;
-    const leg = new THREE.Mesh(camLegGeo, camMat);
-    leg.position.y = 0.65;
+    for (let l = 0; l < 3; l++) {
+      const ang = (l / 3) * Math.PI * 2;
+      const leg = new THREE.Mesh(camLegGeo, camMat);
+      leg.position.set(Math.sin(ang) * 0.24, 0.68, Math.cos(ang) * 0.24);
+      leg.rotation.z = -Math.sin(ang) * 0.28;
+      leg.rotation.x = Math.cos(ang) * 0.28;
+      cg.add(leg);
+    }
+    const fHead = new THREE.Mesh(camHeadGeo, camMat);
+    fHead.position.y = 1.32;
     const body = new THREE.Mesh(camBodyGeo, camMat);
-    body.position.y = 1.42;
-    const lens = new THREE.Mesh(camLensGeo, camMat);
-    lens.position.set(0, 1.42, 0.52);
-    cg.add(leg, body, lens);
+    body.position.y = 1.54;
+    const lens = new THREE.Mesh(camLensGeo, lensGlassMat);
+    lens.position.set(0, 1.54, 0.52);
+    const matte = new THREE.Mesh(matteBoxGeo, camMat);
+    matte.position.set(0, 1.54, 0.72);
+    const tally = new THREE.Mesh(tallyGeo, tallyMat);
+    tally.position.set(0, 1.74, 0.28);
+    cg.add(fHead, body, lens, matte, tally);
     group.add(cg);
+
+    // Organic crouching press photographer beside the tripod in neon orange press vest
+    if (style !== 'TRAINING') {
+      const pg = new THREE.Group();
+      pg.position.set(cx, 0, cz > 0 ? cz + 1.25 : cz - 1.25);
+      pg.rotation.y = rotY;
+      const stool = new THREE.Mesh(photogStoolGeo, camMat);
+      stool.position.y = 0.22;
+      const legL = new THREE.Mesh(photogLegGeo, photogPantsMat);
+      legL.position.set(-0.11, 0.34, 0.14);
+      const legR = new THREE.Mesh(photogLegGeo, photogPantsMat);
+      legR.position.set(0.11, 0.34, 0.14);
+      const torso = new THREE.Mesh(photogTorsoGeo, photogBibMat);
+      torso.position.set(0, 0.72, 0.04);
+      torso.rotation.x = 0.18;
+      const armL = new THREE.Mesh(photogArmGeo, photogSkinMat);
+      armL.position.set(-0.18, 0.84, 0.22);
+      const armR = new THREE.Mesh(photogArmGeo, photogSkinMat);
+      armR.position.set(0.18, 0.84, 0.22);
+      const head = new THREE.Mesh(photogHeadGeo, photogSkinMat);
+      head.position.set(0, 1.06, 0.10);
+      const cap = new THREE.Mesh(photogHeadGeo, photogCapMat);
+      cap.scale.set(1.04, 0.65, 1.06);
+      cap.position.set(0, 1.11, 0.09);
+      const brim = new THREE.Mesh(capBrimGeo, photogCapMat);
+      brim.position.set(0, 1.11, 0.16);
+      const tele = new THREE.Mesh(camLensGeo, camMat);
+      tele.scale.set(0.75, 0.75, 1.15);
+      tele.position.set(0, 0.92, 0.42);
+      const mono = new THREE.Mesh(monopodGeo, camMat);
+      mono.position.set(0, 0.46, 0.48);
+      pg.add(stool, legL, legR, torso, armL, armR, head, cap, brim, tele, mono);
+      group.add(pg);
+    }
 
     const pyro = new THREE.Mesh(pyroBoxGeo, pyroGlowMat);
     pyro.position.set(cx > 0 ? cx - 0.9 : cx + 0.9, 0.21, cz > 0 ? cz - 1.2 : cz + 1.2);
     group.add(pyro);
   });
-  disposables.push(camBodyGeo, camLegGeo, camLensGeo, camMat, pyroBoxGeo, pyroGlowMat);
+  disposables.push(
+    camBodyGeo,
+    camLegGeo,
+    camHeadGeo,
+    camLensGeo,
+    matteBoxGeo,
+    tallyGeo,
+    camMat,
+    lensGlassMat,
+    tallyMat,
+    pyroBoxGeo,
+    pyroGlowMat,
+    photogStoolGeo,
+    photogTorsoGeo,
+    photogArmGeo,
+    photogLegGeo,
+    photogHeadGeo,
+    capBrimGeo,
+    monopodGeo,
+    photogBibMat,
+    photogPantsMat,
+    photogSkinMat,
+    photogCapMat
+  );
+
+  // Corner Pyro & Stadium Haze Puff Sprites (billow upward during goals & night atmosphere)
+  const smokeTex = createSmokePuffTexture();
+  const standSeatTex = createStandSeatTexture(maxAnisotropy);
+  disposables.push(smokeTex, standSeatTex);
+
+  const pyroSmokeCount = 24;
+  const pyroSmokeData: Array<{ baseX: number; baseZ: number; phase: number; speed: number; scale: number }> = [];
+  const pyroSmokeMat = new THREE.SpriteMaterial({
+    map: smokeTex,
+    color: 0xf1f5f9,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+  });
+  const pyroSmokeSprites: THREE.Sprite[] = [];
+  if (style !== 'TRAINING') {
+    const cornerCannons: Array<[number, number]> = [
+      [-FIELD.halfLength - 2.1, -6.6],
+      [-FIELD.halfLength - 2.1, 6.6],
+      [FIELD.halfLength + 2.1, -6.6],
+      [FIELD.halfLength + 2.1, 6.6],
+    ];
+    for (let i = 0; i < pyroSmokeCount; i++) {
+      const [bx, bz] = cornerCannons[i % cornerCannons.length];
+      const sp = new THREE.Sprite(pyroSmokeMat);
+      sp.position.set(bx, 0.8, bz);
+      const sc = 2.6 + (i % 5) * 0.7;
+      sp.scale.set(sc, sc, 1);
+      group.add(sp);
+      pyroSmokeSprites.push(sp);
+      pyroSmokeData.push({
+        baseX: bx + ((i % 3) - 1) * 0.9,
+        baseZ: bz + (((i >> 1) % 3) - 1) * 0.9,
+        phase: (i / pyroSmokeCount) * Math.PI * 2,
+        speed: 0.65 + (i % 4) * 0.22,
+        scale: sc,
+      });
+    }
+  }
+  disposables.push(pyroSmokeMat);
 
   // 9. Multi-Tier Enclosed Grandstands + Curved Corner Bowls + Space-Frame Roof (CLASSIC only)
   let ledRibbonMat: THREE.MeshStandardMaterial | null = null;
@@ -1535,9 +1997,29 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
 
   if (isClassic) {
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x1a2634, roughness: 0.85, metalness: 0.1 });
-    const seatNavyMat = new THREE.MeshStandardMaterial({ color: 0x123863, roughness: 0.7, metalness: 0.05 });
-    const seatGoldMat = new THREE.MeshStandardMaterial({ color: 0xbc9120, roughness: 0.6, metalness: 0.1 });
+    const classicSeatTex = standSeatTex.clone();
+    classicSeatTex.needsUpdate = true;
+    classicSeatTex.repeat.set(9, 1);
+    const seatNavyMat = new THREE.MeshStandardMaterial({
+      color: 0x2662a6,
+      map: classicSeatTex,
+      roughness: 0.68,
+      metalness: 0.06,
+    });
+    const seatGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xe6b832,
+      map: classicSeatTex,
+      roughness: 0.56,
+      metalness: 0.1,
+    });
     const roofShellMat = new THREE.MeshStandardMaterial({ color: 0x263446, roughness: 0.32, metalness: 0.72 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.78 });
+    const vomitoryMat = new THREE.MeshStandardMaterial({
+      color: 0x09111b,
+      emissive: 0xfff0c8,
+      emissiveIntensity: 0.14,
+      roughness: 0.9,
+    });
     trussMat = new THREE.MeshStandardMaterial({ color: 0x677a90, roughness: 0.28, metalness: 0.88 });
     ledRibbonMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
@@ -1551,14 +2033,35 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       emissiveIntensity: 0.75,
       roughness: 0.3,
     });
-    disposables.push(concreteMat, seatNavyMat, seatGoldMat, roofShellMat, trussMat, ledRibbonMat, roofLedMat);
+    disposables.push(
+      classicSeatTex,
+      concreteMat,
+      seatNavyMat,
+      seatGoldMat,
+      roofShellMat,
+      railMat,
+      vomitoryMat,
+      trussMat,
+      ledRibbonMat,
+      roofLedMat
+    );
 
     const buildGrandstand = (length: number, x: number, z: number, rotY: number) => {
       const sg = new THREE.Group();
       sg.position.set(x, 0, z);
       sg.rotation.y = rotY;
 
-      // Lower bowl (5 tiers)
+      // Front stadium wall & safety rail separating pitch apron from lower bowl
+      const frontWallGeo = new THREE.BoxGeometry(length, 1.15, 0.45);
+      const frontWall = new THREE.Mesh(frontWallGeo, concreteMat);
+      frontWall.position.set(0, 0.58, 0.9);
+      const frontRailGeo = new THREE.BoxGeometry(length, 0.1, 0.08);
+      const frontRail = new THREE.Mesh(frontRailGeo, railMat);
+      frontRail.position.set(0, 1.38, 0.9);
+      sg.add(frontWall, frontRail);
+      disposables.push(frontWallGeo, frontRailGeo);
+
+      // Lower bowl (5 tiers with real seat/stair texture)
       for (let t = 0; t < 5; t++) {
         const geo = new THREE.BoxGeometry(length, 1.08, 1.68);
         const m = new THREE.Mesh(geo, t === 2 ? seatGoldMat : seatNavyMat);
@@ -1568,22 +2071,37 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         disposables.push(geo);
       }
 
-      // Illuminated LED Ribbon Fascia Board between tiers
+      // Illuminated LED Ribbon Fascia Board + upper safety rail
       const ribbonGeo = new THREE.BoxGeometry(length, 0.78, 0.48);
       const ribbon = new THREE.Mesh(ribbonGeo, ledRibbonMat!);
       ribbon.position.set(0, 6.95, -8.4);
-      sg.add(ribbon);
+      const upperRail = new THREE.Mesh(frontRailGeo, railMat);
+      upperRail.position.set(0, 7.62, -8.35);
+      sg.add(ribbon, upperRail);
       disposables.push(ribbonGeo);
 
       // Upper bowl (6 tiers)
       for (let t = 0; t < 6; t++) {
         const geo = new THREE.BoxGeometry(length, 1.22, 1.76);
-        const m = new THREE.Mesh(geo, t % 2 === 0 ? seatNavyMat : concreteMat);
+        const m = new THREE.Mesh(geo, t === 3 ? seatGoldMat : seatNavyMat);
         m.position.set(0, 8.0 + t * 1.22, -9.1 - t * 1.76);
         m.receiveShadow = true;
         sg.add(m);
         disposables.push(geo);
       }
+
+      // Concourse Vomitory Entry Portals along lower & upper tiers
+      const vomCount = Math.max(2, Math.round(length / 28));
+      const vomGeo = new THREE.BoxGeometry(3.2, 2.2, 1.4);
+      for (let v = 0; v < vomCount; v++) {
+        const vx = -length * 0.36 + (length * 0.72 * v) / Math.max(1, vomCount - 1);
+        const vLower = new THREE.Mesh(vomGeo, vomitoryMat);
+        vLower.position.set(vx, 3.2, -3.4);
+        const vUpper = new THREE.Mesh(vomGeo, vomitoryMat);
+        vUpper.position.set(vx, 10.6, -12.6);
+        sg.add(vLower, vUpper);
+      }
+      disposables.push(vomGeo);
 
       // Back structural wall
       const wallGeo = new THREE.BoxGeometry(length, 19.5, 1.4);
@@ -1626,25 +2144,58 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     buildGrandstand(adOffZ * 2 + 2, -adOffX - 3.3, 0, Math.PI / 2); // West
     buildGrandstand(adOffZ * 2 + 2, adOffX + 3.3, 0, -Math.PI / 2); // East
 
-    // Rounded corner bowl quadrants connecting North/West & North/East stands seamlessly!
+    // Low South Terrace Stand (z = +59m, 4 low tiers ~4.6m tall — safely below broadcast cameras while enclosing reverse-angle celebrations!)
+    const southLength = adOffX * 2 + 4;
+    const southStand = new THREE.Group();
+    southStand.position.set(0, 0, 59.5);
+    southStand.rotation.y = Math.PI;
+    for (let t = 0; t < 4; t++) {
+      const sGeo = new THREE.BoxGeometry(southLength, 1.05, 1.65);
+      const sm = new THREE.Mesh(sGeo, t === 2 ? seatGoldMat : seatNavyMat);
+      sm.position.set(0, 0.9 + t * 1.02, -t * 1.65);
+      sm.receiveShadow = true;
+      southStand.add(sm);
+      disposables.push(sGeo);
+    }
+    const southBackGeo = new THREE.BoxGeometry(southLength, 5.1, 1.1);
+    const southBack = new THREE.Mesh(southBackGeo, concreteMat);
+    southBack.position.set(0, 2.55, -6.4);
+    const southRailGeo = new THREE.BoxGeometry(southLength, 0.12, 0.12);
+    const southRail = new THREE.Mesh(southRailGeo, railMat);
+    southRail.position.set(0, 5.2, -5.9);
+    southStand.add(southBack, southRail);
+    group.add(southStand);
+    disposables.push(southBackGeo, southRailGeo);
+
+    // Smooth curved continuous corner bowl quadrants connecting North/West & North/East stands seamlessly!
     const buildCornerBowl = (cx: number, cz: number, rotY: number) => {
       const cg = new THREE.Group();
       cg.position.set(cx, 0, cz);
       cg.rotation.y = rotY;
-      for (let t = 0; t < 10; t++) {
-        const rIn = 4.2 + t * 1.75;
-        const rOut = rIn + 1.85;
-        const tierGeo = new THREE.CylinderGeometry(rOut, rOut, 1.55 + t * 0.14, 14, 1, false, 0, Math.PI / 2);
-        const tier = new THREE.Mesh(tierGeo, t === 5 ? ledRibbonMat! : t % 2 === 0 ? seatNavyMat : concreteMat);
-        tier.position.set(0, 1.0 + t * 1.55, 0);
+      for (let t = 0; t < 12; t++) {
+        const rOut = 5.4 + t * 1.48;
+        const tierGeo = new THREE.CylinderGeometry(rOut, rOut, 1.38 + t * 0.08, 22, 1, false, 0, Math.PI / 2);
+        const tierMat =
+          t === 5
+            ? ledRibbonMat!
+            : t === 3 || t === 8
+              ? seatGoldMat
+              : t === 11
+                ? concreteMat
+                : seatNavyMat;
+        const tier = new THREE.Mesh(tierGeo, tierMat);
+        tier.position.set(0, 1.15 + t * 1.28, 0);
         cg.add(tier);
         disposables.push(tierGeo);
       }
-      const cRoofGeo = new THREE.CylinderGeometry(24.5, 24.5, 0.7, 14, 1, false, 0, Math.PI / 2);
+      const cRoofGeo = new THREE.CylinderGeometry(24.6, 24.6, 0.68, 22, 1, false, 0, Math.PI / 2);
       const cRoof = new THREE.Mesh(cRoofGeo, roofShellMat);
-      cRoof.position.set(0, 19.6, 0);
-      cg.add(cRoof);
-      disposables.push(cRoofGeo);
+      cRoof.position.set(0, 19.8, 0);
+      const cRimGeo = new THREE.CylinderGeometry(25.1, 24.7, 0.32, 22, 1, true, 0, Math.PI / 2);
+      const cRim = new THREE.Mesh(cRimGeo, trussMat!);
+      cRim.position.set(0, 20.1, 0);
+      cg.add(cRoof, cRim);
+      disposables.push(cRoofGeo, cRimGeo);
       group.add(cg);
     };
     buildCornerBowl(-adOffX - 3.0, -adOffZ - 3.0, Math.PI);
@@ -1745,7 +2296,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   disposables.push(specBodyGeo, specLowerGeo, specHeadGeo, specArmsGeo);
 
   const attachCrowdShader = (
-    mat: THREE.MeshStandardMaterial,
+    mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial,
     mode: 'BODY' | 'LOWER' | 'HEAD' | 'ARMS'
   ) => {
     const usesSec = mode === 'HEAD' || mode === 'ARMS';
@@ -1841,13 +2392,12 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   disposables.push(supFlagTex, flashTex);
 
   const buildFlagShaderMat = (poleHeight: number, isCloth: boolean) => {
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       color: isCloth ? 0xffffff : 0xe2e8f0,
       map: isCloth ? supFlagTex : null,
-      roughness: isCloth ? 0.65 : 0.45,
-      metalness: isCloth ? 0.04 : 0.4,
       side: isCloth ? THREE.DoubleSide : THREE.FrontSide,
     });
+    mat.customProgramCacheKey = () => `stadium_flag_lambert_${poleHeight}_${isCloth ? 1 : 0}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uCrowdTime = crowdShaderUniforms.uCrowdTime;
       shader.uniforms.uExcitement = crowdShaderUniforms.uExcitement;
@@ -1974,6 +2524,10 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     for (let t = 0; t < 5; t++) {
       seedRow(42, -Math.PI / 2, () => 'AWAY', (i) => [adOffX + 12.4 + t * 1.76, 8.61 + t * 1.22, -(adOffZ - 3) + ((adOffZ - 3) * 2 * i) / 41]);
     }
+    // Low South terrace fans (visible on goal celebrations, penalties & reverse angles)
+    for (let t = 0; t < 4; t++) {
+      seedRow(58, Math.PI, sectorFromX, (i) => [-(adOffX - 3.5) + ((adOffX - 3.5) * 2 * i) / 57, 1.42 + t * 1.02, 59.5 + t * 1.65]);
+    }
 
     // Balance 50/50 HOME & AWAY and interleave deterministically across stands so every quality tier keeps 50/50 split!
     const homeCrowd = rawCrowdList.filter((c) => c.sector === 'HOME');
@@ -2023,10 +2577,10 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     specHeadGeo.setAttribute('aSecColor', new THREE.InstancedBufferAttribute(crowdHairArr, 3));
     specArmsGeo.setAttribute('aSecColor', new THREE.InstancedBufferAttribute(crowdArmSkinArr, 3));
 
-    const specBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: specJerseyTex, roughness: 0.78 });
-    const specLowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 });
-    const specHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
-    const specArmsMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: specJerseyTex, roughness: 0.74 });
+    const specBodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: specJerseyTex });
+    const specLowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const specHeadMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const specArmsMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: specJerseyTex });
     attachCrowdShader(specBodyMat, 'BODY');
     attachCrowdShader(specLowerMat, 'LOWER');
     attachCrowdShader(specHeadMat, 'HEAD');
@@ -2280,7 +2834,8 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       [adOffX + 24, adOffZ + 16],
     ];
     const poleGeo = new THREE.CylinderGeometry(0.55, 1.15, 42, 10);
-    const bankGeo = new THREE.BoxGeometry(8.8, 3.8, 1.3);
+    const catwalkGeo = new THREE.BoxGeometry(9.6, 0.35, 2.2);
+    const bankGeo = new THREE.BoxGeometry(8.8, 1.55, 0.9);
     bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfff8e6,
       emissive: 0xffebc0,
@@ -2297,10 +2852,18 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       pole.position.y = 21;
       tg.add(pole);
 
-      const bank = new THREE.Mesh(bankGeo, bulbMat!);
-      bank.position.y = 42;
-      bank.lookAt(0, 0, 0);
-      tg.add(bank);
+      // Multi-row stadium floodlight rack + catwalk frame angled at the center spot
+      const rack = new THREE.Group();
+      rack.position.y = 42;
+      rack.lookAt(0, 0, 0);
+      const cw = new THREE.Mesh(catwalkGeo, trussMat!);
+      cw.position.set(0, -1.9, -0.45);
+      const bankLow = new THREE.Mesh(bankGeo, bulbMat!);
+      bankLow.position.set(0, -0.95, 0);
+      const bankHigh = new THREE.Mesh(bankGeo, bulbMat!);
+      bankHigh.position.set(0, 0.95, 0.12);
+      rack.add(cw, bankLow, bankHigh);
+      tg.add(rack);
 
       const flare = new THREE.Sprite(flareMat);
       flare.position.set(0, 42, 0);
@@ -2315,7 +2878,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
 
       group.add(tg);
     });
-    disposables.push(poleGeo, bankGeo, bulbMat, beamGeo);
+    disposables.push(poleGeo, catwalkGeo, bankGeo, bulbMat, beamGeo);
   }
 
   // Build selected stadium variant (TRAINING or MEGA)
@@ -2327,6 +2890,8 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     flareMat,
     supFlagTex,
     flashTex,
+    smokeTex,
+    standSeatTex,
     specJerseyTex,
     specBodyGeo,
     specLowerGeo,
@@ -2343,10 +2908,126 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       ? buildTrainingComplex(venueCtx)
       : style === 'MEGA'
         ? buildMegaArena(venueCtx)
-        : null;
+        : style === 'CAULDRON'
+          ? buildCauldronArena(venueCtx)
+          : style === 'COASTAL'
+            ? buildCoastalArena(venueCtx)
+            : null;
   if (venueHooks) {
     group.add(venueHooks.group);
   }
+
+  // 4 overhead corner stadium floodlight PointLights (zero shadows = ultra-fast, real pitch illumination!)
+  const floodLights: THREE.PointLight[] = [];
+  const floodLightCoords: Array<[number, number, number]> = [
+    [-42, 30, -26],
+    [42, 30, -26],
+    [-42, 30, 26],
+    [42, 30, 26],
+  ];
+  for (let i = 0; i < floodLightCoords.length; i++) {
+    const [fx, fy, fz] = floodLightCoords[i];
+    const pl = new THREE.PointLight(0xfff4df, 0, 88, 1.45);
+    pl.position.set(fx, fy, fz);
+    group.add(pl);
+    floodLights.push(pl);
+  }
+
+  let homeTeamHex = '#F5C400';
+  let awayTeamHex = '#C81E2B';
+  let homeAccentHex = '#FFFFFF';
+  let awayAccentHex = '#FFFFFF';
+  let goalFlashPrimary = 0xf5b700;
+  let goalFlashSecondary = 0x38bdf8;
+
+  // 12b. Package 3: 600-Piece Goal Celebration Tumbling Confetti Cannon System
+  const confettiCount = 600;
+  const confettiGeo = new THREE.PlaneGeometry(0.24, 0.12);
+  const confettiMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const confettiMesh = new THREE.InstancedMesh(confettiGeo, confettiMat, confettiCount);
+  confettiMesh.frustumCulled = false;
+  confettiMesh.visible = false;
+  group.add(confettiMesh);
+  disposables.push(confettiGeo, confettiMat);
+
+  interface ConfettiPiece {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    ry: number;
+    rz: number;
+    vrx: number;
+    vry: number;
+    vrz: number;
+    sc: number;
+  }
+  const confettiPieces: ConfettiPiece[] = Array.from({ length: confettiCount }, () => ({
+    x: 0,
+    y: -10,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    rx: 0,
+    ry: 0,
+    rz: 0,
+    vrx: 0,
+    vry: 0,
+    vrz: 0,
+    sc: 1,
+  }));
+  let confettiTimer = 0;
+  const _cColor = new THREE.Color();
+
+  const launchConfetti = (side: 'LEFT' | 'RIGHT', primaryHex: string, accentHex: string) => {
+    confettiTimer = 5.4;
+    confettiMesh.visible = true;
+    const baseSign = side === 'LEFT' ? -1 : 1;
+    const palette = [primaryHex, accentHex, '#facc15', '#ffffff'];
+    for (let i = 0; i < confettiCount; i++) {
+      const p = confettiPieces[i];
+      // 4 cannons behind the scoring goal + sideline flanks
+      const cannonIdx = i % 4;
+      const cx =
+        cannonIdx < 2
+          ? baseSign * (FIELD.halfLength + 1.2)
+          : baseSign * (FIELD.halfLength - 6.0);
+      const cz =
+        cannonIdx === 0
+          ? -6.5
+          : cannonIdx === 1
+            ? 6.5
+            : cannonIdx === 2
+              ? -16.0
+              : 16.0;
+      p.x = cx + (Math.random() - 0.5) * 2.2;
+      p.y = 0.6 + Math.random() * 1.4;
+      p.z = cz + (Math.random() - 0.5) * 2.2;
+      const inward = -baseSign * (3.5 + Math.random() * 9.5);
+      p.vx = inward + (Math.random() - 0.5) * 5.0;
+      p.vy = 11.5 + Math.random() * 11.5;
+      p.vz = (Math.random() - 0.5) * 12.5 - (cannonIdx >= 2 ? Math.sign(cz) * 4.5 : 0);
+      p.rx = Math.random() * Math.PI * 2;
+      p.ry = Math.random() * Math.PI * 2;
+      p.rz = Math.random() * Math.PI * 2;
+      p.vrx = (Math.random() - 0.5) * 14;
+      p.vry = (Math.random() - 0.5) * 14;
+      p.vrz = (Math.random() - 0.5) * 12;
+      p.sc = 0.75 + Math.random() * 0.85;
+      _cColor.set(palette[i % palette.length]);
+      confettiMesh.setColorAt(i, _cColor);
+    }
+    if (confettiMesh.instanceColor) confettiMesh.instanceColor.needsUpdate = true;
+  };
 
   const setTeamColors = (
     homePrimary: string,
@@ -2355,6 +3036,10 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     homeShort?: string,
     awaySecondary?: string
   ) => {
+    homeTeamHex = homePrimary || '#F5C400';
+    awayTeamHex = awayPrimary || '#C81E2B';
+    homeAccentHex = homeSecondary || '#FFFFFF';
+    awayAccentHex = awaySecondary || '#FFFFFF';
     classicSetTeamColors?.(homePrimary, awayPrimary, homeSecondary, awaySecondary);
     venueHooks?.setTeamColors(homePrimary, awayPrimary, homeSecondary, homeShort, awaySecondary);
     if (style === 'TRAINING') {
@@ -2385,26 +3070,54 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   group.add(motePoints);
   disposables.push(moteGeo, moteMat);
 
-  // 14. RAIN Weather System (1,300 angled falling streaks + wet pitch splash rings!)
+  // 14. GPU-Driven RAIN Weather System (1,300 angled streaks + 48 pitch splash rings, 0 CPU matrix churn!)
   const rainCount = 1300;
   const rainGeo = new THREE.BoxGeometry(0.03, 1.35, 0.03);
-  const rainMat = new THREE.MeshBasicMaterial({
-    color: 0xcbe3ff,
+  const rainSeedArr = new Float32Array(rainCount * 4);
+  for (let i = 0; i < rainCount; i++) {
+    rainSeedArr[i * 4] = (Math.random() - 0.5) * 96;
+    rainSeedArr[i * 4 + 1] = Math.random() * 32;
+    rainSeedArr[i * 4 + 2] = (Math.random() - 0.5) * 64;
+    rainSeedArr[i * 4 + 3] = 28 + Math.random() * 8;
+  }
+  rainGeo.setAttribute('aRainSeed', new THREE.InstancedBufferAttribute(rainSeedArr, 4));
+  const rainUniforms = {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color(0xcbe3ff) },
+    uOpacity: { value: 0.42 },
+  };
+  const rainMat = new THREE.ShaderMaterial({
+    uniforms: rainUniforms,
     transparent: true,
-    opacity: 0.42,
     depthWrite: false,
+    vertexShader: `
+      attribute vec4 aRainSeed;
+      uniform float uTime;
+      varying float vFade;
+      void main() {
+        float yWrap = mod(aRainSeed.y - uTime * aRainSeed.w, 32.0);
+        if (yWrap < 0.0) yWrap += 32.0;
+        float xWrap = mod(aRainSeed.x - uTime * 3.8 + 48.0, 96.0) - 48.0;
+        vec3 slanted = vec3(position.x - position.y * 0.12, position.y, position.z);
+        vec3 worldPos = slanted + vec3(xWrap, yWrap, aRainSeed.z);
+        vFade = smoothstep(0.0, 1.4, yWrap) * smoothstep(32.0, 27.5, yWrap);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vFade;
+      void main() {
+        float a = uOpacity * vFade;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
   });
   const rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, rainCount);
-  const rainCoords = new Float32Array(rainCount * 3);
-  _e.set(0, 0, 0.12);
-  _q.setFromEuler(_e);
-  _sc.set(1, 1, 1);
+  _m.identity();
   for (let i = 0; i < rainCount; i++) {
-    rainCoords[i * 3] = (Math.random() - 0.5) * 96;
-    rainCoords[i * 3 + 1] = Math.random() * 32;
-    rainCoords[i * 3 + 2] = (Math.random() - 0.5) * 64;
-    _p.set(rainCoords[i * 3], rainCoords[i * 3 + 1], rainCoords[i * 3 + 2]);
-    _m.compose(_p, _q, _sc);
     rainMesh.setMatrixAt(i, _m);
   }
   rainMesh.instanceMatrix.needsUpdate = true;
@@ -2417,25 +3130,60 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   const splashCount = 48;
   const splashGeo = new THREE.PlaneGeometry(0.9, 0.9);
   splashGeo.rotateX(-Math.PI / 2);
-  const splashMat = new THREE.MeshBasicMaterial({
-    map: splashTex,
+  const splashSeedArr = new Float32Array(splashCount * 3);
+  for (let i = 0; i < splashCount; i++) {
+    splashSeedArr[i * 3] = (Math.random() - 0.5) * 70;
+    splashSeedArr[i * 3 + 1] = (Math.random() - 0.5) * 44;
+    splashSeedArr[i * 3 + 2] = Math.random();
+  }
+  splashGeo.setAttribute('aSplashSeed', new THREE.InstancedBufferAttribute(splashSeedArr, 3));
+  const splashUniforms = {
+    uTime: { value: 0 },
+    uMap: { value: splashTex },
+    uOpacity: { value: 0.55 },
+  };
+  const splashMat = new THREE.ShaderMaterial({
+    uniforms: splashUniforms,
     transparent: true,
-    opacity: 0.55,
     depthWrite: false,
+    vertexShader: `
+      attribute vec3 aSplashSeed;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vLife;
+      void main() {
+        vUv = uv;
+        float t = uTime * 2.1 + aSplashSeed.z;
+        float cycle = floor(t);
+        float phase = fract(t);
+        float sc = 0.22 + phase * 1.1;
+        float jx = fract(sin((cycle + aSplashSeed.z) * 127.1) * 43758.5453) - 0.5;
+        float jz = fract(sin((cycle + aSplashSeed.z) * 311.7) * 23421.631) - 0.5;
+        vec3 pos = vec3(
+          position.x * sc + aSplashSeed.x + jx * 8.0,
+          0.032,
+          position.z * sc + aSplashSeed.y + jz * 6.0
+        );
+        vLife = (1.0 - phase) * smoothstep(0.0, 0.12, phase);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying float vLife;
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        float a = tex.a * uOpacity * vLife;
+        if (a < 0.015) discard;
+        gl_FragColor = vec4(tex.rgb, a);
+      }
+    `,
   });
   const splashMesh = new THREE.InstancedMesh(splashGeo, splashMat, splashCount);
-  const splashData = Array.from({ length: splashCount }, () => ({
-    x: (Math.random() - 0.5) * 70,
-    z: (Math.random() - 0.5) * 44,
-    phase: Math.random(),
-  }));
-  _q.identity();
+  _m.identity();
   for (let i = 0; i < splashCount; i++) {
-    const sp = splashData[i];
-    const sc = 0.2 + sp.phase * 1.1;
-    _p.set(sp.x, 0.032, sp.z);
-    _sc.set(sc, 1, sc);
-    _m.compose(_p, _q, _sc);
     splashMesh.setMatrixAt(i, _m);
   }
   splashMesh.instanceMatrix.needsUpdate = true;
@@ -2444,36 +3192,85 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   group.add(splashMesh);
   disposables.push(splashTex, splashGeo, splashMat);
 
-  // 14b. SNOW Weather System (1,150 soft drifting 3D snowflakes across 110×76m)
-  const snowCount = 1150;
-  const snowGeo = new THREE.IcosahedronGeometry(0.11, 0);
-  const snowMat = new THREE.MeshBasicMaterial({
-    color: 0xf4f9ff,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-  });
-  const snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, snowCount);
-  const snowCoords = new Float32Array(snowCount * 3);
-  const snowSeeds = new Float32Array(snowCount * 2); // [phase, scale]
-  _q.identity();
+  // 14b. Real GPU-Driven Soft Snowflake Flurries (1,800 camera-facing radial feathered flakes, 0 CPU matrix updates!)
+  const snowCount = 1800;
+  const snowTexCanvas = document.createElement('canvas');
+  snowTexCanvas.width = 64;
+  snowTexCanvas.height = 64;
+  const snCtx = snowTexCanvas.getContext('2d')!;
+  const snGrad = snCtx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  snGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  snGrad.addColorStop(0.35, 'rgba(244, 250, 255, 0.88)');
+  snGrad.addColorStop(0.7, 'rgba(224, 240, 255, 0.28)');
+  snGrad.addColorStop(1.0, 'rgba(224, 240, 255, 0.0)');
+  snCtx.fillStyle = snGrad;
+  snCtx.fillRect(0, 0, 64, 64);
+  const snowTex = new THREE.CanvasTexture(snowTexCanvas);
+  snowTex.colorSpace = THREE.SRGBColorSpace;
+
+  const snowGeo = new THREE.BufferGeometry();
+  const snowPosArr = new Float32Array(snowCount * 3);
+  const snowSeedArr = new Float32Array(snowCount * 3); // [phase, size, fallSpeed]
   for (let i = 0; i < snowCount; i++) {
-    snowCoords[i * 3] = (Math.random() - 0.5) * 112;
-    snowCoords[i * 3 + 1] = Math.random() * 32;
-    snowCoords[i * 3 + 2] = (Math.random() - 0.5) * 76;
-    snowSeeds[i * 2] = Math.random() * Math.PI * 2;
-    const s = 0.65 + Math.random() * 0.95;
-    snowSeeds[i * 2 + 1] = s;
-    _p.set(snowCoords[i * 3], snowCoords[i * 3 + 1], snowCoords[i * 3 + 2]);
-    _sc.set(s, s, s);
-    _m.compose(_p, _q, _sc);
-    snowMesh.setMatrixAt(i, _m);
+    snowPosArr[i * 3] = (Math.random() - 0.5) * 116;
+    snowPosArr[i * 3 + 1] = Math.random() * 34;
+    snowPosArr[i * 3 + 2] = (Math.random() - 0.5) * 80;
+    snowSeedArr[i * 3] = Math.random() * Math.PI * 2;
+    snowSeedArr[i * 3 + 1] = 1.6 + Math.random() * 2.8;
+    snowSeedArr[i * 3 + 2] = 2.4 + Math.random() * 2.4;
   }
-  snowMesh.instanceMatrix.needsUpdate = true;
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPosArr, 3));
+  snowGeo.setAttribute('aSeed', new THREE.BufferAttribute(snowSeedArr, 3));
+
+  const snowUniforms = {
+    uTime: { value: 0 },
+    uMap: { value: snowTex },
+    uColor: { value: new THREE.Color(0xf4f9ff) },
+    uOpacity: { value: 0.9 },
+  };
+  const snowMat = new THREE.ShaderMaterial({
+    uniforms: snowUniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute vec3 aSeed;
+      uniform float uTime;
+      varying float vAlpha;
+      void main() {
+        float phase = aSeed.x;
+        float size = aSeed.y;
+        float spd = aSeed.z;
+        vec3 pos = position;
+        float spanY = 34.0;
+        pos.y = mod(pos.y - uTime * spd, spanY);
+        if (pos.y < 0.0) pos.y += spanY;
+        pos.x = mod(pos.x + sin(uTime * 0.85 + phase) * 1.9 - uTime * 0.95 + 58.0, 116.0) - 58.0;
+        pos.z = mod(pos.z + cos(uTime * 0.68 + phase * 1.3) * 1.4 + 40.0, 80.0) - 40.0;
+        vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float dist = max(1.0, -mv.z);
+        gl_PointSize = clamp(size * (120.0 / dist), 1.5, 16.0);
+        vAlpha = smoothstep(0.0, 2.2, pos.y) * smoothstep(34.0, 29.5, pos.y);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        float a = tex.a * uOpacity * vAlpha;
+        if (a < 0.02) discard;
+        gl_FragColor = vec4(uColor * tex.rgb, a);
+      }
+    `,
+  });
+  const snowMesh = new THREE.Points(snowGeo, snowMat);
   snowMesh.frustumCulled = false;
   snowMesh.visible = false;
   group.add(snowMesh);
-  disposables.push(snowGeo, snowMat);
+  disposables.push(snowTex, snowGeo, snowMat);
 
   // 15. Pro Stadium Clearcoat Aluminum Goals + Curved Stanchions + Sculpted Multi-Face Rippling Hex Nets
   const backNetTex = createNetTexture(13, 4.4);
@@ -2887,10 +3684,28 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
   let activeTimeOfDay: TimeOfDay = 'NIGHT';
   let activeWeather: Weather = 'CLEAR';
   let activeQuality: GraphicsQuality = 'HIGH';
+  let activeFloodPower = 0;
   let activeRainCount = rainCount;
   let activeSplashCount = splashCount;
   let activeSnowCount = snowCount;
   let lightningTimer = 0;
+
+  const syncFloodLights = () => {
+    const twoCornersOnly = activeQuality === 'MEDIUM' || activeQuality === 'LOW';
+    floodLights.forEach((pl, idx) => {
+      if (activeFloodPower <= 0.01) {
+        pl.intensity = 0;
+        pl.visible = false;
+      } else if (twoCornersOnly) {
+        const keep = idx === 0 || idx === 3;
+        pl.visible = keep;
+        pl.intensity = keep ? activeFloodPower * 1.48 : 0;
+      } else {
+        pl.visible = true;
+        pl.intensity = activeFloodPower;
+      }
+    });
+  };
 
   const refreshQualityMaterials = () => {
     const isUltra = activeQuality === 'ULTRA';
@@ -2918,19 +3733,20 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       pitchShaderUniforms.uVelvetSheen.value = 0.38;
     }
 
-    const tuftRatio = isUltra ? 1 : isHigh ? 0.85 : isMed ? 0.38 : 0;
+    const tuftRatio = isUltra ? 0.85 : isHigh ? 0.62 : isMed ? 0.28 : 0;
     grassTufts.visible = tuftRatio > 0;
     if (tuftRatio > 0) {
-      grassTufts.count = Math.max(120, Math.round(tuftCount * tuftRatio));
+      grassTufts.count = Math.max(200, Math.round(tuftCount * tuftRatio));
     }
 
-    const envBoost = isUltra ? 1.48 : isHigh ? 1.22 : isMed ? 0.65 : 0.25;
+    const envBoost = isUltra ? 1.05 : isHigh ? 0.88 : isMed ? 0.52 : 0.24;
     postMat.envMapIntensity = envBoost;
     stanchionMat.envMapIntensity = envBoost;
-    outerMat.envMapIntensity = isUltra || isHigh ? 1.15 : 0.55;
-    apronMat.envMapIntensity = isUltra || isHigh ? 1.1 : 0.45;
-    pitchMat.envMapIntensity = isUltra ? 1.35 : isHigh ? 1.15 : isMed ? 0.55 : 0.22;
+    outerMat.envMapIntensity = isUltra || isHigh ? 0.32 : 0.20;
+    apronMat.envMapIntensity = isUltra || isHigh ? 0.38 : 0.22;
+    pitchMat.envMapIntensity = isRain ? (isUltra ? 1.10 : isHigh ? 0.88 : 0.45) : isUltra ? 0.48 : isHigh ? 0.40 : 0.22;
 
+    const prevClearcoatOn = pitchMat.clearcoat > 0;
     if (isRain) {
       pitchMat.clearcoat = isUltra ? 0.52 : isHigh ? 0.4 : isMed ? 0.14 : 0.0;
       pitchMat.clearcoatRoughness = isUltra ? 0.16 : isHigh ? 0.22 : 0.34;
@@ -2939,8 +3755,11 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       pitchMat.clearcoat = 0.0;
       pitchMat.clearcoatRoughness = 0.72;
     }
-    pitchMat.needsUpdate = true;
+    if ((pitchMat.clearcoat > 0) !== prevClearcoatOn) {
+      pitchMat.needsUpdate = true;
+    }
   };
+  let trafficUpdateAccum = 0.04;
 
   return {
     group,
@@ -2948,14 +3767,14 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
     setTeamColors,
     setQuality(quality: GraphicsQuality) {
       activeQuality = quality;
-      const ratio = quality === 'ULTRA' ? 1 : quality === 'HIGH' ? 0.85 : quality === 'MEDIUM' ? 0.5 : 0.25;
+      const ratio = quality === 'ULTRA' ? 1 : quality === 'HIGH' ? 0.8 : quality === 'MEDIUM' ? 0.45 : 0.22;
       activeRainCount = Math.max(120, Math.round(rainCount * ratio));
       activeSplashCount = Math.max(8, Math.round(splashCount * ratio));
       activeSnowCount = Math.max(120, Math.round(snowCount * ratio));
       rainMesh.count = activeRainCount;
       splashMesh.count = activeSplashCount;
-      snowMesh.count = activeSnowCount;
-      const flagRatio = quality === 'ULTRA' ? 0.75 : quality === 'HIGH' ? 0.55 : quality === 'MEDIUM' ? 0.35 : 0.18;
+      snowGeo.setDrawRange(0, activeSnowCount);
+      const flagRatio = quality === 'ULTRA' ? 0.72 : quality === 'HIGH' ? 0.52 : quality === 'MEDIUM' ? 0.32 : 0.16;
       if (giantFlagMesh && giantPoleMesh) {
         giantFlagMesh.count = Math.max(6, Math.round(giantFlagCount * flagRatio));
         giantPoleMesh.count = giantFlagMesh.count;
@@ -2965,7 +3784,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         handPoleMesh.count = handFlagMesh.count;
       }
       if (crowdMesh && crowdLowerMesh && crowdHeadMesh && crowdArmsMesh && classicCrowdTotal > 0) {
-        const cRatio = quality === 'ULTRA' ? 0.65 : quality === 'HIGH' ? 0.45 : quality === 'MEDIUM' ? 0.25 : 0.12;
+        const cRatio = quality === 'ULTRA' ? 0.44 : quality === 'HIGH' ? 0.30 : quality === 'MEDIUM' ? 0.18 : 0.10;
         const cnt = Math.max(120, Math.round(classicCrowdTotal * cRatio));
         crowdMesh.count = cnt;
         crowdLowerMesh.count = cnt;
@@ -2973,10 +3792,11 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         crowdArmsMesh.count = cnt;
         crowdArmsMesh.visible = quality !== 'LOW';
       }
-      const cityRatio = quality === 'ULTRA' ? 1 : quality === 'HIGH' ? 1 : quality === 'MEDIUM' ? 0.6 : 0.35;
+      const cityRatio = quality === 'ULTRA' ? 1 : quality === 'HIGH' ? 0.9 : quality === 'MEDIUM' ? 0.55 : 0.3;
       if (treeTrunkMesh && treeCanopyMesh) {
         treeTrunkMesh.count = Math.max(14, Math.round(treeCoordCount * cityRatio));
         treeCanopyMesh.count = treeTrunkMesh.count;
+        if (treeUpperCanopyMesh) treeUpperCanopyMesh.count = treeTrunkMesh.count;
       }
       if (streetPoleMesh && streetLampMesh) {
         streetPoleMesh.count = Math.max(12, Math.round(lampSpotCount * cityRatio));
@@ -2987,6 +3807,7 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         carHeadMesh.visible = quality !== 'LOW';
         carTailMesh.visible = quality !== 'LOW';
       }
+      syncFloodLights();
       venueHooks?.setQuality(quality);
       refreshQualityMaterials();
     },
@@ -2994,18 +3815,61 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       activeTimeOfDay = timeOfDay;
       activeWeather = weather;
       const isDay = timeOfDay === 'DAY';
+      const isSunset = timeOfDay === 'SUNSET';
       const isRain = weather === 'RAIN';
       const isSnow = weather === 'SNOW';
 
       rainMesh.visible = isRain;
       splashMesh.visible = isRain;
       snowMesh.visible = isSnow;
+      pitchShaderUniforms.uRainWetness.value = isRain ? 1.0 : 0.0;
+      pitchShaderUniforms.uSnowCoverage.value = isSnow ? 0.34 : 0.0;
+      pitchShaderUniforms.uRoofShadowStrength.value =
+        isDay && weather === 'CLEAR' && style !== 'TRAINING'
+          ? style === 'MEGA'
+            ? 0.88
+            : style === 'CAULDRON'
+              ? 0.56
+              : style === 'COASTAL'
+                ? 0.16
+                : 0.62
+          : 0.0;
+
+      // Realistic overhead corner floodlights (auto-disabled during clear daytime for 0 PointLight cost!)
+      activeFloodPower = isDay
+        ? isRain
+          ? 3.2
+          : isSnow
+            ? 2.0
+            : 0.0
+        : isSunset
+          ? isRain
+            ? 7.5
+            : isSnow
+              ? 6.0
+              : 5.5
+          : isRain
+            ? 11.0
+            : isSnow
+              ? 9.5
+              : 9.5;
+      const floodTint = isSnow
+        ? 0xd8ecff
+        : isRain
+          ? 0xcbe4ff
+          : isSunset
+            ? 0xffd7a8
+            : 0xffeccf;
+      floodLights.forEach((pl) => {
+        pl.color.setHex(floodTint);
+      });
+      syncFloodLights();
 
       if (isDay && weather === 'CLEAR') {
         // Crisp bright broadcast afternoon
-        sky.uniforms.uTopColor.value.setHex(0x2d74c4);
-        sky.uniforms.uMidColor.value.setHex(0x69a7df);
-        sky.uniforms.uHorizonColor.value.setHex(0xcbe0f0);
+        sky.uniforms.uTopColor.value.setHex(0x286ec2);
+        sky.uniforms.uMidColor.value.setHex(0x63a3de);
+        sky.uniforms.uHorizonColor.value.setHex(0xd4e5f4);
         sky.uniforms.uSunDir.value.set(0.35, 0.72, -0.6).normalize();
         sky.uniforms.uSunColor.value.setHex(0xfff4d6);
         sky.uniforms.uCloudColor.value.setHex(0xeef5fc);
@@ -3014,11 +3878,11 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         sky.uniforms.uCloudDensity.value = 0.34;
         beamMat.uniforms.uIntensity.value = 0.0;
         flareMat.opacity = 0.0;
-        if (roofLedMat) roofLedMat.emissiveIntensity = 0.1;
-        if (bulbMat) bulbMat.emissiveIntensity = 0.16;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 0.12;
+        if (bulbMat) bulbMat.emissiveIntensity = 0.18;
         if (ledRibbonMat) {
           ledRibbonMat.emissive.setHex(0x0284c7);
-          ledRibbonMat.emissiveIntensity = 0.28;
+          ledRibbonMat.emissiveIntensity = 0.34;
         }
         if (bldgMat) bldgMat.emissiveIntensity = 0.03;
         if (streetLampMat) streetLampMat.emissiveIntensity = 0.06;
@@ -3032,10 +3896,12 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         pitchMat.color.setHex(0xfbfdf4);
         apronMat.color.setHex(0x416e1d);
         grassUniforms.uTint.value.setHex(0x4e8222);
-        snowMat.color.setHex(0xffffff);
-        snowMat.opacity = 0.88;
+        pitchShaderUniforms.uPuddleSkyTint.value.setHex(0xa8ccee);
+        pitchShaderUniforms.uSnowTint.value.setHex(0xffffff);
+        snowUniforms.uColor.value.setHex(0xffffff);
+        snowUniforms.uOpacity.value = 0.88;
       } else if (isDay && isRain) {
-        // Overcast rainy daytime match
+        // Overcast rainy daytime match with stadium floodlights warming up
         sky.uniforms.uTopColor.value.setHex(0x394b5e);
         sky.uniforms.uMidColor.value.setHex(0x556778);
         sky.uniforms.uHorizonColor.value.setHex(0x7c8c9c);
@@ -3045,13 +3911,13 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         sky.uniforms.uStarsOpacity.value = 0.0;
         sky.uniforms.uSunStrength.value = 0.12;
         sky.uniforms.uCloudDensity.value = 0.82;
-        beamMat.uniforms.uIntensity.value = 0.02;
-        flareMat.opacity = 0.08;
-        if (roofLedMat) roofLedMat.emissiveIntensity = 0.35;
-        if (bulbMat) bulbMat.emissiveIntensity = 0.55;
+        beamMat.uniforms.uIntensity.value = 0.045;
+        flareMat.opacity = 0.24;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 0.58;
+        if (bulbMat) bulbMat.emissiveIntensity = 1.45;
         if (ledRibbonMat) {
           ledRibbonMat.emissive.setHex(0x0369a1);
-          ledRibbonMat.emissiveIntensity = 0.38;
+          ledRibbonMat.emissiveIntensity = 0.46;
         }
         if (bldgMat) bldgMat.emissiveIntensity = 0.18;
         if (streetLampMat) streetLampMat.emissiveIntensity = 0.65;
@@ -3064,8 +3930,9 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         pitchMat.color.setHex(0xe2efe0);
         apronMat.color.setHex(0x2f531a);
         grassUniforms.uTint.value.setHex(0x355c1d);
+        pitchShaderUniforms.uPuddleSkyTint.value.setHex(0x9fb3c6);
       } else if (isDay && isSnow) {
-        // Crisp winter snowfall afternoon
+        // Crisp winter snowfall afternoon — lush green field with light frost
         sky.uniforms.uTopColor.value.setHex(0x6d8aa6);
         sky.uniforms.uMidColor.value.setHex(0x9bb2c7);
         sky.uniforms.uHorizonColor.value.setHex(0xdbe6ef);
@@ -3075,13 +3942,13 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         sky.uniforms.uStarsOpacity.value = 0.0;
         sky.uniforms.uSunStrength.value = 0.18;
         sky.uniforms.uCloudDensity.value = 0.72;
-        beamMat.uniforms.uIntensity.value = 0.015;
-        flareMat.opacity = 0.06;
-        if (roofLedMat) roofLedMat.emissiveIntensity = 0.28;
-        if (bulbMat) bulbMat.emissiveIntensity = 0.45;
+        beamMat.uniforms.uIntensity.value = 0.032;
+        flareMat.opacity = 0.18;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 0.46;
+        if (bulbMat) bulbMat.emissiveIntensity = 1.15;
         if (ledRibbonMat) {
           ledRibbonMat.emissive.setHex(0x38bdf8);
-          ledRibbonMat.emissiveIntensity = 0.34;
+          ledRibbonMat.emissiveIntensity = 0.42;
         }
         if (bldgMat) bldgMat.emissiveIntensity = 0.14;
         if (streetLampMat) streetLampMat.emissiveIntensity = 0.45;
@@ -3091,13 +3958,110 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         pitchMat.roughnessMap = pMaps.roughness;
         pitchMat.clearcoat = 0.05;
         pitchMat.clearcoatRoughness = 0.72;
-        pitchMat.color.setHex(0xcfe0d6);
-        apronMat.color.setHex(0x4b6a48);
-        grassUniforms.uTint.value.setHex(0x6b8e64);
-        snowMat.color.setHex(0xf8fbff);
-        snowMat.opacity = 0.9;
+        pitchMat.color.setHex(0xeaf2ea);
+        apronMat.color.setHex(0x56725a);
+        grassUniforms.uTint.value.setHex(0x5a7f56);
+        pitchShaderUniforms.uSnowTint.value.setHex(0xf4f9ff);
+        snowUniforms.uColor.value.setHex(0xf8fbff);
+        snowUniforms.uOpacity.value = 0.85;
+      } else if (isSunset && weather === 'CLEAR') {
+        // Golden Hour Sunset sky dome + active warm broadcast stadium floodlights!
+        sky.uniforms.uTopColor.value.setHex(0x1f2d5e);
+        sky.uniforms.uMidColor.value.setHex(0x9b4d60);
+        sky.uniforms.uHorizonColor.value.setHex(0xf29f58);
+        sky.uniforms.uSunDir.value.set(-0.62, 0.14, -0.76).normalize();
+        sky.uniforms.uSunColor.value.setHex(0xffc978);
+        sky.uniforms.uCloudColor.value.setHex(0xc86d52);
+        sky.uniforms.uStarsOpacity.value = 0.14;
+        sky.uniforms.uSunStrength.value = 1.05;
+        sky.uniforms.uCloudDensity.value = 0.48;
+        beamMat.uniforms.uIntensity.value = 0.095;
+        flareMat.opacity = 0.48;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 1.08;
+        if (bulbMat) bulbMat.emissiveIntensity = 2.25;
+        if (ledRibbonMat) {
+          ledRibbonMat.emissive.setHex(0xf97316);
+          ledRibbonMat.emissiveIntensity = 0.78;
+        }
+        if (bldgMat) bldgMat.emissiveIntensity = 0.46;
+        if (streetLampMat) streetLampMat.emissiveIntensity = 1.35;
+        outerMat.roughness = 0.88;
+        outerMat.color.setHex(0xffe0c4);
+        moteMat.color.setHex(0xffd09a);
+        moteMat.opacity = 0.24;
+        pitchMat.roughnessMap = pMaps.roughness;
+        pitchMat.clearcoat = 0.0;
+        pitchMat.clearcoatRoughness = 0.75;
+        pitchMat.color.setHex(0xe8dec8);
+        apronMat.color.setHex(0x3a521b);
+        grassUniforms.uTint.value.setHex(0x47611e);
+        pitchShaderUniforms.uPuddleSkyTint.value.setHex(0xd89464);
+      } else if (isSunset && isRain) {
+        // Dramatic amber-purple stormy dusk with bright floodlights
+        sky.uniforms.uTopColor.value.setHex(0x1b1e36);
+        sky.uniforms.uMidColor.value.setHex(0x4b3b54);
+        sky.uniforms.uHorizonColor.value.setHex(0x9e6354);
+        sky.uniforms.uSunDir.value.set(-0.56, 0.15, -0.81).normalize();
+        sky.uniforms.uSunColor.value.setHex(0xf09b6c);
+        sky.uniforms.uCloudColor.value.setHex(0x42384c);
+        sky.uniforms.uStarsOpacity.value = 0.0;
+        sky.uniforms.uSunStrength.value = 0.34;
+        sky.uniforms.uCloudDensity.value = 0.82;
+        beamMat.uniforms.uIntensity.value = 0.12;
+        flareMat.opacity = 0.52;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 1.15;
+        if (bulbMat) bulbMat.emissiveIntensity = 2.4;
+        if (ledRibbonMat) {
+          ledRibbonMat.emissive.setHex(0xf59e0b);
+          ledRibbonMat.emissiveIntensity = 0.78;
+        }
+        if (bldgMat) bldgMat.emissiveIntensity = 0.54;
+        if (streetLampMat) streetLampMat.emissiveIntensity = 1.55;
+        outerMat.roughness = 0.38;
+        outerMat.color.setHex(0x948088);
+        moteMat.opacity = 0.0;
+        pitchMat.roughnessMap = pMaps.rainRoughness;
+        pitchMat.clearcoat = 0.38;
+        pitchMat.clearcoatRoughness = 0.22;
+        pitchMat.color.setHex(0xd4c4ba);
+        apronMat.color.setHex(0x283c1a);
+        grassUniforms.uTint.value.setHex(0x31461e);
+        pitchShaderUniforms.uPuddleSkyTint.value.setHex(0xb47c6c);
+      } else if (isSunset && isSnow) {
+        // Rose-gold alpenglow snowfall dusk under warm floodlights
+        sky.uniforms.uTopColor.value.setHex(0x323b66);
+        sky.uniforms.uMidColor.value.setHex(0x8a6d8c);
+        sky.uniforms.uHorizonColor.value.setHex(0xe8b09c);
+        sky.uniforms.uSunDir.value.set(-0.55, 0.16, -0.82).normalize();
+        sky.uniforms.uSunColor.value.setHex(0xffd2b4);
+        sky.uniforms.uCloudColor.value.setHex(0xc29aa6);
+        sky.uniforms.uStarsOpacity.value = 0.1;
+        sky.uniforms.uSunStrength.value = 0.44;
+        sky.uniforms.uCloudDensity.value = 0.68;
+        beamMat.uniforms.uIntensity.value = 0.1;
+        flareMat.opacity = 0.46;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 1.05;
+        if (bulbMat) bulbMat.emissiveIntensity = 2.2;
+        if (ledRibbonMat) {
+          ledRibbonMat.emissive.setHex(0xfb923c);
+          ledRibbonMat.emissiveIntensity = 0.72;
+        }
+        if (bldgMat) bldgMat.emissiveIntensity = 0.46;
+        if (streetLampMat) streetLampMat.emissiveIntensity = 1.3;
+        outerMat.roughness = 0.9;
+        outerMat.color.setHex(0xbca0a8);
+        moteMat.opacity = 0.0;
+        pitchMat.roughnessMap = pMaps.roughness;
+        pitchMat.clearcoat = 0.06;
+        pitchMat.clearcoatRoughness = 0.7;
+        pitchMat.color.setHex(0xdcd0cc);
+        apronMat.color.setHex(0x525654);
+        grassUniforms.uTint.value.setHex(0x526250);
+        pitchShaderUniforms.uSnowTint.value.setHex(0xf8dcd4);
+        snowUniforms.uColor.value.setHex(0xffebe6);
+        snowUniforms.uOpacity.value = 0.84;
       } else if (!isDay && isRain) {
-        // Stormy floodlit night match
+        // Stormy floodlit night match with vivid stadium beams against dark sky
         sky.uniforms.uTopColor.value.setHex(0x060b14);
         sky.uniforms.uMidColor.value.setHex(0x121e2e);
         sky.uniforms.uHorizonColor.value.setHex(0x1c2c40);
@@ -3107,25 +4071,26 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         sky.uniforms.uStarsOpacity.value = 0.0;
         sky.uniforms.uSunStrength.value = 0.05;
         sky.uniforms.uCloudDensity.value = 0.78;
-        beamMat.uniforms.uIntensity.value = 0.085;
-        flareMat.opacity = 0.26;
-        if (roofLedMat) roofLedMat.emissiveIntensity = 0.85;
-        if (bulbMat) bulbMat.emissiveIntensity = 1.45;
+        beamMat.uniforms.uIntensity.value = 0.145;
+        flareMat.opacity = 0.58;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 1.35;
+        if (bulbMat) bulbMat.emissiveIntensity = 2.65;
         if (ledRibbonMat) {
           ledRibbonMat.emissive.setHex(0x0284c7);
-          ledRibbonMat.emissiveIntensity = 0.58;
+          ledRibbonMat.emissiveIntensity = 0.85;
         }
-        if (bldgMat) bldgMat.emissiveIntensity = 0.58;
-        if (streetLampMat) streetLampMat.emissiveIntensity = 1.7;
+        if (bldgMat) bldgMat.emissiveIntensity = 0.66;
+        if (streetLampMat) streetLampMat.emissiveIntensity = 1.9;
         outerMat.roughness = 0.36;
-        outerMat.color.setHex(0xa8b8c8);
+        outerMat.color.setHex(0x6c7c8e);
         moteMat.opacity = 0.0;
         pitchMat.roughnessMap = pMaps.rainRoughness;
         pitchMat.clearcoat = 0.38;
         pitchMat.clearcoatRoughness = 0.22;
-        pitchMat.color.setHex(0xdceadd);
-        apronMat.color.setHex(0x274717);
-        grassUniforms.uTint.value.setHex(0x2c4d19);
+        pitchMat.color.setHex(0xc8dcd0);
+        apronMat.color.setHex(0x1f3a15);
+        grassUniforms.uTint.value.setHex(0x254418);
+        pitchShaderUniforms.uPuddleSkyTint.value.setHex(0x3e5c82);
       } else if (!isDay && isSnow) {
         // Deep winter night match under cool floodlights
         sky.uniforms.uTopColor.value.setHex(0x071222);
@@ -3137,29 +4102,30 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         sky.uniforms.uStarsOpacity.value = 0.15;
         sky.uniforms.uSunStrength.value = 0.08;
         sky.uniforms.uCloudDensity.value = 0.7;
-        beamMat.uniforms.uIntensity.value = 0.075;
-        flareMat.opacity = 0.24;
-        if (roofLedMat) roofLedMat.emissiveIntensity = 0.76;
-        if (bulbMat) bulbMat.emissiveIntensity = 1.35;
+        beamMat.uniforms.uIntensity.value = 0.13;
+        flareMat.opacity = 0.54;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 1.25;
+        if (bulbMat) bulbMat.emissiveIntensity = 2.5;
         if (ledRibbonMat) {
           ledRibbonMat.emissive.setHex(0x7dd3fc);
-          ledRibbonMat.emissiveIntensity = 0.55;
+          ledRibbonMat.emissiveIntensity = 0.82;
         }
-        if (bldgMat) bldgMat.emissiveIntensity = 0.52;
-        if (streetLampMat) streetLampMat.emissiveIntensity = 1.55;
+        if (bldgMat) bldgMat.emissiveIntensity = 0.58;
+        if (streetLampMat) streetLampMat.emissiveIntensity = 1.7;
         outerMat.roughness = 0.9;
-        outerMat.color.setHex(0xc4d4e0);
+        outerMat.color.setHex(0x7c8fa0);
         moteMat.opacity = 0.0;
         pitchMat.roughnessMap = pMaps.roughness;
         pitchMat.clearcoat = 0.06;
         pitchMat.clearcoatRoughness = 0.7;
-        pitchMat.color.setHex(0xc8dbd4);
-        apronMat.color.setHex(0x41604a);
-        grassUniforms.uTint.value.setHex(0x587c5a);
-        snowMat.color.setHex(0xeaf5ff);
-        snowMat.opacity = 0.88;
+        pitchMat.color.setHex(0xc8dad4);
+        apronMat.color.setHex(0x3a524c);
+        grassUniforms.uTint.value.setHex(0x416052);
+        pitchShaderUniforms.uSnowTint.value.setHex(0xc8dcf4);
+        snowUniforms.uColor.value.setHex(0xdceaff);
+        snowUniforms.uOpacity.value = 0.82;
       } else {
-        // Classic clear starry night match
+        // Authentic dark-sky starry night match with crisp glowing stadium floodlights
         sky.uniforms.uTopColor.value.setHex(0x040914);
         sky.uniforms.uMidColor.value.setHex(0x0c1e36);
         sky.uniforms.uHorizonColor.value.setHex(0x1b324a);
@@ -3169,35 +4135,43 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         sky.uniforms.uStarsOpacity.value = 0.9;
         sky.uniforms.uSunStrength.value = 0.14;
         sky.uniforms.uCloudDensity.value = 0.46;
-        beamMat.uniforms.uIntensity.value = 0.05;
-        flareMat.opacity = 0.22;
-        if (roofLedMat) roofLedMat.emissiveIntensity = 0.72;
-        if (bulbMat) bulbMat.emissiveIntensity = 1.3;
+        beamMat.uniforms.uIntensity.value = 0.115;
+        flareMat.opacity = 0.52;
+        if (roofLedMat) roofLedMat.emissiveIntensity = 1.25;
+        if (bulbMat) bulbMat.emissiveIntensity = 2.45;
         if (ledRibbonMat) {
           ledRibbonMat.emissive.setHex(0x0ea5e9);
-          ledRibbonMat.emissiveIntensity = 0.52;
+          ledRibbonMat.emissiveIntensity = 0.78;
         }
-        if (bldgMat) bldgMat.emissiveIntensity = 0.54;
-        if (streetLampMat) streetLampMat.emissiveIntensity = 1.6;
+        if (bldgMat) bldgMat.emissiveIntensity = 0.6;
+        if (streetLampMat) streetLampMat.emissiveIntensity = 1.8;
         outerMat.roughness = 0.88;
-        outerMat.color.setHex(0xb4c2cf);
-        moteMat.color.setHex(0xc8dcf5);
-        moteMat.opacity = 0.2;
+        outerMat.color.setHex(0x6d7c8e);
+        moteMat.color.setHex(0xddeaff);
+        moteMat.opacity = 0.22;
         pitchMat.roughnessMap = pMaps.roughness;
         pitchMat.clearcoat = 0.0;
         pitchMat.clearcoatRoughness = 0.75;
-        pitchMat.color.setHex(0xf4f9eb);
-        apronMat.color.setHex(0x3a641b);
-        grassUniforms.uTint.value.setHex(0x43711e);
+        pitchMat.color.setHex(0xdce6d4);
+        apronMat.color.setHex(0x264415);
+        grassUniforms.uTint.value.setHex(0x2e541a);
       }
       venueHooks?.applyAtmosphere(timeOfDay, weather);
       refreshQualityMaterials();
     },
-    triggerGoalRipple(side, z, y) {
+    setPitchWear(wear: number) {
+      pitchShaderUniforms.uPitchWear.value = THREE.MathUtils.clamp(wear, 0, 1);
+    },
+    triggerGoalRipple(side, z, y, teamHex, accentHex) {
       const t = side === 'LEFT' ? leftNet : rightNet;
       t.ripple = 1.0;
       t.hitZ = side === 'LEFT' ? -z : z;
       t.hitY = y;
+      const pHex = teamHex ?? (side === 'RIGHT' ? homeTeamHex : awayTeamHex);
+      const aHex = accentHex ?? (side === 'RIGHT' ? homeAccentHex : awayAccentHex);
+      goalFlashPrimary = new THREE.Color(pHex).getHex();
+      goalFlashSecondary = new THREE.Color(aHex).getHex();
+      launchConfetti(side, pHex, aHex);
     },
     update(dt, elapsed, goalBoost) {
       sky.uniforms.uTime.value = elapsed;
@@ -3207,48 +4181,133 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       applyNetRipple(leftNet, dt, elapsed);
       applyNetRipple(rightNet, dt, elapsed);
 
-      // Continuous animated scrolling perimeter LED advertising ribbon!
-      if (adTex && adMat) {
-        adTex.offset.x = (elapsed * (goalBoost > 0.2 ? 0.24 : 0.04)) % 1;
-        adMat.emissiveIntensity = 0.32 + Math.sin(elapsed * 2.5) * 0.05 + goalBoost * 0.38;
-      }
-
-      if (ledRibbonMat) {
-        if (goalBoost > 0.2) {
-          ledRibbonMat.emissive.setHex(Math.sin(elapsed * 14) > 0 ? 0xf5b700 : 0x38bdf8);
-          ledRibbonMat.emissiveIntensity = 0.95;
-        } else if (activeWeather === 'SNOW') {
-          ledRibbonMat.emissive.setHex(activeTimeOfDay === 'DAY' ? 0x38bdf8 : 0x7dd3fc);
-          ledRibbonMat.emissiveIntensity = activeTimeOfDay === 'DAY' ? 0.34 : 0.55;
-        } else if (activeWeather === 'RAIN') {
-          ledRibbonMat.emissive.setHex(activeTimeOfDay === 'DAY' ? 0x0369a1 : 0x0284c7);
-          ledRibbonMat.emissiveIntensity = activeTimeOfDay === 'DAY' ? 0.38 : 0.58;
+      // Update tumbling goal celebration confetti cannons (auto-hides after 5.4s!)
+      if (confettiTimer > 0) {
+        confettiTimer -= dt;
+        if (confettiTimer <= 0) {
+          confettiMesh.visible = false;
         } else {
-          ledRibbonMat.emissive.setHex(activeTimeOfDay === 'DAY' ? 0x0284c7 : 0x0ea5e9);
-          ledRibbonMat.emissiveIntensity = activeTimeOfDay === 'DAY' ? 0.28 : 0.52;
+          const drag = Math.pow(0.45, dt);
+          for (let i = 0; i < confettiCount; i++) {
+            const p = confettiPieces[i];
+            p.vx *= drag;
+            p.vz *= drag;
+            p.vy = Math.max(-3.2, p.vy - 9.2 * dt);
+            p.vx += Math.sin(elapsed * 4.5 + i * 0.7) * 1.1 * dt;
+            p.vz += Math.cos(elapsed * 3.8 + i * 1.1) * 0.9 * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.z += p.vz * dt;
+            if (p.y < 0.05) {
+              p.y = 0.05;
+              p.vx *= 0.6;
+              p.vz *= 0.6;
+              p.vy = 0;
+            } else {
+              p.rx += p.vrx * dt;
+              p.ry += p.vry * dt;
+              p.rz += p.vrz * dt;
+            }
+            _p.set(p.x, p.y, p.z);
+            _e.set(p.rx, p.ry, p.rz);
+            _q.setFromEuler(_e);
+            const fade = confettiTimer < 1.2 ? confettiTimer / 1.2 : 1.0;
+            _sc.set(p.sc * fade, p.sc * fade, p.sc * fade);
+            _m.compose(_p, _q, _sc);
+            confettiMesh.setMatrixAt(i, _m);
+          }
+          confettiMesh.instanceMatrix.needsUpdate = true;
         }
       }
 
-      // Subtle crowd camera flash sparkles (hidden on LOW to save overdraw)
+      // Dynamic animated perimeter LED advertising boards + team-color reactive ribbons!
+      if (adTex && adMat) {
+        adTex.offset.x = (elapsed * (goalBoost > 0.15 ? 0.32 : 0.055)) % 1;
+        if (goalBoost > 0.15) {
+          adMat.emissive.setHex(Math.sin(elapsed * 16) > 0 ? goalFlashPrimary : goalFlashSecondary);
+          adMat.emissiveIntensity = 1.05 + Math.sin(elapsed * 22) * 0.25;
+        } else {
+          adMat.emissive.setHex(0xffffff);
+          adMat.emissiveIntensity =
+            (activeTimeOfDay === 'DAY' ? 0.36 : activeTimeOfDay === 'SUNSET' ? 0.62 : 0.72) +
+            Math.sin(elapsed * 3.1) * 0.08;
+        }
+      }
+
+      if (ledRibbonMat) {
+        if (goalBoost > 0.15) {
+          ledRibbonMat.emissive.setHex(Math.sin(elapsed * 15) > 0 ? goalFlashPrimary : goalFlashSecondary);
+          ledRibbonMat.emissiveIntensity = 1.55;
+        } else if (activeWeather === 'SNOW') {
+          ledRibbonMat.emissive.setHex(activeTimeOfDay === 'DAY' ? 0x38bdf8 : activeTimeOfDay === 'SUNSET' ? 0xfb923c : 0x7dd3fc);
+          ledRibbonMat.emissiveIntensity =
+            (activeTimeOfDay === 'DAY' ? 0.42 : activeTimeOfDay === 'SUNSET' ? 0.74 : 0.88) +
+            Math.sin(elapsed * 2.2) * 0.1;
+        } else if (activeWeather === 'RAIN') {
+          ledRibbonMat.emissive.setHex(activeTimeOfDay === 'DAY' ? 0x0369a1 : activeTimeOfDay === 'SUNSET' ? 0xf59e0b : 0x0284c7);
+          ledRibbonMat.emissiveIntensity =
+            (activeTimeOfDay === 'DAY' ? 0.46 : activeTimeOfDay === 'SUNSET' ? 0.82 : 0.92) +
+            Math.sin(elapsed * 2.8) * 0.12;
+        } else {
+          ledRibbonMat.emissive.setHex(activeTimeOfDay === 'DAY' ? 0x0284c7 : activeTimeOfDay === 'SUNSET' ? 0xf97316 : 0x0ea5e9);
+          ledRibbonMat.emissiveIntensity =
+            (activeTimeOfDay === 'DAY' ? 0.34 : activeTimeOfDay === 'SUNSET' ? 0.76 : 0.84) +
+            Math.sin(elapsed * 2.0) * 0.1;
+        }
+      }
+
+      // Livelier crowd camera flash sparkles (brighter at Sunset/Night & exploding on goals!)
       if (flashMat) {
         if (activeQuality !== 'LOW') {
-          flashMat.size = 0.9 + goalBoost * 0.55;
+          flashMat.size = (activeTimeOfDay === 'DAY' ? 0.9 : 1.2) + goalBoost * 0.9;
           flashMat.opacity =
-            (activeQuality === 'MEDIUM' ? 0.08 : 0.14) +
-            Math.abs(Math.sin(elapsed * (goalBoost > 0.2 ? 16 : 6))) * (0.22 + goalBoost * 0.14);
+            (activeQuality === 'MEDIUM' ? 0.14 : 0.24) +
+            Math.abs(Math.sin(elapsed * (goalBoost > 0.15 ? 20 : 8))) *
+              ((activeTimeOfDay === 'DAY' ? 0.22 : 0.36) + goalBoost * 0.28);
         } else {
           flashMat.opacity = 0;
         }
       }
 
-      // Slight atmospheric dust drift
+      // Slight atmospheric dust drift & corner pyro smoke puffs on goals / dusk / night stadium atmosphere
       if (activeQuality !== 'LOW' && moteMat.opacity > 0.01) {
         motePoints.rotation.y = elapsed * 0.015;
       }
+      if (pyroSmokeSprites.length > 0) {
+        const showSmoke =
+          activeQuality !== 'LOW' && (goalBoost > 0.12 || activeTimeOfDay !== 'DAY');
+        const smokeOp =
+          goalBoost > 0.12
+            ? Math.min(0.62, goalBoost * 0.56)
+            : activeTimeOfDay !== 'DAY'
+              ? activeQuality === 'ULTRA'
+                ? 0.095
+                : 0.06
+              : 0.0;
+        pyroSmokeMat.opacity = smokeOp;
+        for (let i = 0; i < pyroSmokeSprites.length; i++) {
+          const sp = pyroSmokeSprites[i];
+          sp.visible = showSmoke;
+          if (!showSmoke) continue;
+          const d = pyroSmokeData[i];
+          const cycle = ((elapsed * d.speed + d.phase) % 3.2) / 3.2;
+          const lift = goalBoost > 0.12 ? cycle * 6.5 : cycle * 3.4;
+          sp.position.set(
+            d.baseX + Math.sin(elapsed * 1.1 + d.phase) * 0.85,
+            0.75 + lift,
+            d.baseZ + Math.cos(elapsed * 0.9 + d.phase) * 0.85
+          );
+          const sc = d.scale * (0.68 + cycle * (goalBoost > 0.12 ? 1.45 : 0.75));
+          sp.scale.set(sc, sc, 1);
+        }
+      }
 
-      // Rain streaks + pitch water splash rings (fast direct matrix translation write!)
+      // GPU-driven rain streaks + splash rings + puddle ripple timer (0 CPU matrix churn!)
       if (activeWeather === 'RAIN') {
-        if (activeTimeOfDay === 'NIGHT' && activeQuality !== 'LOW') {
+        pitchShaderUniforms.uRainTime.value = elapsed;
+        rainUniforms.uTime.value = elapsed;
+        splashUniforms.uTime.value = elapsed;
+        if (activeTimeOfDay !== 'DAY' && activeQuality !== 'LOW') {
           lightningTimer -= dt;
           if (lightningTimer <= 0 && Math.random() < dt * 0.14) {
             sky.uniforms.uLightning.value = 1.0;
@@ -3258,74 +4317,9 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
         } else {
           sky.uniforms.uLightning.value = 0;
         }
-
-        const rArr = rainMesh.instanceMatrix.array as Float32Array;
-        const rFall = dt * 32;
-        const rDrift = dt * 3.8;
-        for (let i = 0; i < activeRainCount; i++) {
-          let rx = rainCoords[i * 3] - rDrift;
-          let ry = rainCoords[i * 3 + 1] - rFall;
-          const rz = rainCoords[i * 3 + 2];
-          if (ry < 0) {
-            ry = 28 + Math.random() * 5;
-            rx = (Math.random() - 0.5) * 96;
-          }
-          rainCoords[i * 3] = rx;
-          rainCoords[i * 3 + 1] = ry;
-          const base = i * 16;
-          rArr[base + 12] = rx;
-          rArr[base + 13] = ry;
-          rArr[base + 14] = rz;
-        }
-        rainMesh.instanceMatrix.needsUpdate = true;
-
-        _q.identity();
-        for (let i = 0; i < activeSplashCount; i++) {
-          const sp = splashData[i];
-          sp.phase += dt * 2.1;
-          if (sp.phase >= 1) {
-            sp.phase = 0;
-            sp.x = (Math.random() - 0.5) * 70;
-            sp.z = (Math.random() - 0.5) * 44;
-          }
-          const sc = 0.2 + sp.phase * 1.1;
-          const base = i * 16;
-          const sArr = splashMesh.instanceMatrix.array as Float32Array;
-          sArr[base] = sc;
-          sArr[base + 5] = 1;
-          sArr[base + 10] = sc;
-          sArr[base + 12] = sp.x;
-          sArr[base + 13] = 0.032;
-          sArr[base + 14] = sp.z;
-        }
-        splashMesh.instanceMatrix.needsUpdate = true;
       } else if (activeWeather === 'SNOW') {
         sky.uniforms.uLightning.value = 0;
-        const snArr = snowMesh.instanceMatrix.array as Float32Array;
-        for (let i = 0; i < activeSnowCount; i++) {
-          const phase = snowSeeds[i * 2];
-          const s = snowSeeds[i * 2 + 1];
-          let sx = snowCoords[i * 3] + (Math.sin(elapsed * 0.9 + phase) * 1.4 - 0.65) * dt;
-          let sy = snowCoords[i * 3 + 1] - dt * (3.1 + (s - 0.65) * 1.6);
-          let sz = snowCoords[i * 3 + 2] + Math.cos(elapsed * 0.7 + phase) * 0.85 * dt;
-          if (sy < 0.05) {
-            sy = 27 + Math.random() * 6;
-            sx = (Math.random() - 0.5) * 112;
-            sz = (Math.random() - 0.5) * 76;
-          }
-          if (sx < -56) sx += 112;
-          if (sx > 56) sx -= 112;
-          if (sz < -38) sz += 76;
-          if (sz > 38) sz -= 76;
-          snowCoords[i * 3] = sx;
-          snowCoords[i * 3 + 1] = sy;
-          snowCoords[i * 3 + 2] = sz;
-          const base = i * 16;
-          snArr[base + 12] = sx;
-          snArr[base + 13] = sy;
-          snArr[base + 14] = sz;
-        }
-        snowMesh.instanceMatrix.needsUpdate = true;
+        snowUniforms.uTime.value = elapsed;
       } else {
         sky.uniforms.uLightning.value = 0;
       }
@@ -3340,8 +4334,10 @@ export function createStadium(maxAnisotropy: number, style: StadiumStyle = 'CLAS
       );
       venueHooks?.update(dt, elapsed, goalBoost);
 
-      // Animate ring-road city cars cleanly around the stadium perimeter avenue (CLASSIC only)
-      if (isClassic && activeQuality !== 'LOW' && carBodyMesh && carHeadMesh && carTailMesh) {
+      // Animate ring-road city cars cleanly around the stadium perimeter avenue (CLASSIC only, throttled to ~30 Hz)
+      trafficUpdateAccum += dt;
+      if (isClassic && activeQuality !== 'LOW' && carBodyMesh && carHeadMesh && carTailMesh && trafficUpdateAccum >= 0.033) {
+        trafficUpdateAccum = 0;
         const halfW = 91;
         const zTop = -71;
         const zBot = 62;

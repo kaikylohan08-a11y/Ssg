@@ -1,19 +1,17 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowUpRight,
   ChevronRight,
+  Flag,
   Play,
-  RotateCcw,
+  Shield,
   Shirt,
-  ShoppingBag,
-  Shuffle,
   Trophy,
-  User,
 } from 'lucide-react';
-import { AtmospherePicker, KitSelector, StadiumPicker } from './AtmospherePicker';
-import { JerseySwatch } from './JerseySwatch';
-import { StarPlayerPreview3D } from './StarPlayerPreview3D';
+import { AtmospherePicker, GrassHeightPicker, KitSelector, StadiumPicker } from './AtmospherePicker';
+export { MasterLeagueHub } from './MasterLeagueHub';
+export { QuickMatchHub } from './QuickMatchHub';
+export { StarCareerHub } from './StarCareerHub';
 import { TeamCrest } from './TeamCrest';
 import {
   applyKitVariant,
@@ -21,7 +19,6 @@ import {
   getCompetitionById,
   getTeamById,
   getTeamsForCompetition,
-  sortStandings,
 } from '../game/leagues';
 import {
   CAMERA_LABELS,
@@ -29,24 +26,14 @@ import {
   type CompetitionId,
   DIFFICULTY_LABELS,
   type Difficulty,
-  getStarBootOption,
   type KitVariant,
-  type MasterLeagueSave,
   type MatchDuration,
+  type GrassHeight,
   type StadiumStyle,
-  STAR_BOOT_OPTIONS,
-  STAR_HAIR_COLOR_OPTIONS,
-  STAR_HAIR_STYLE_OPTIONS,
-  STAR_JERSEY_STYLE_LABELS,
-  STAR_POSITION_LABELS,
-  type StarJerseyStyle,
-  type StarPlayerSave,
-  type StarPosition,
   type TeamKit,
-  TIME_OF_DAY_LABELS,
   type TimeOfDay,
-  type TransferTarget,
-  WEATHER_LABELS,
+  TRAINING_DRILL_OPTIONS,
+  type TrainingDrillKind,
   type Weather,
 } from '../game/types';
 
@@ -79,7 +66,7 @@ function ModeShell({
   children,
 }: ModeShellProps) {
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#1e1146] text-white flex flex-col select-none">
+    <div className="animate-menu-enter relative h-full w-full overflow-hidden bg-[#1e1146] text-white flex flex-col select-none">
       {/* Subtle echo of TitleMenu's sweeping arena backdrop */}
       <svg
         viewBox="0 0 1440 810"
@@ -189,7 +176,7 @@ function PrimaryButton({
     <button
       type="button"
       onClick={onClick}
-      className="min-h-[44px] px-5 sm:px-7 rounded-xl bg-[#f2cb38] hover:bg-[#ffd64a] active:scale-[0.98] text-[#1a0f3d] font-display text-lg sm:text-xl font-extrabold tracking-wide inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-white"
+      className="btn-shine min-h-[44px] px-5 sm:px-7 rounded-xl bg-[#f2cb38] hover:bg-[#ffd64a] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.95] text-[#1a0f3d] font-display text-lg sm:text-xl font-extrabold tracking-wide inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-[0_6px_18px_rgba(242,203,56,0.28)] focus-visible:outline-2 focus-visible:outline-white"
     >
       {icon}
       <span>{label}</span>
@@ -315,246 +302,68 @@ function MatchOptionsRow({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/*                               QUICK MATCH HUB                              */
-/* -------------------------------------------------------------------------- */
+const CLUB_COMPETITIONS = COMPETITIONS.filter((c) => c.id !== 'selecoes');
 
-interface QuickMatchHubProps {
-  competitionId: CompetitionId;
-  homeTeamId: string;
-  awayTeamId: string;
-  homeKitVariant: KitVariant;
-  awayKitVariant: KitVariant;
-  timeOfDay: TimeOfDay;
-  weather: Weather;
-  stadiumStyle: StadiumStyle;
-  difficulty: Difficulty;
-  duration: MatchDuration;
-  cameraPreset: CameraPreset;
-  onChangeCompetition: (id: CompetitionId) => void;
-  onChangeHomeTeam: (id: string) => void;
-  onChangeAwayTeam: (id: string) => void;
-  onChangeHomeKit: (v: KitVariant) => void;
-  onChangeAwayKit: (v: KitVariant) => void;
-  onChangeTimeOfDay: (v: TimeOfDay) => void;
-  onChangeWeather: (v: Weather) => void;
-  onChangeStadiumStyle: (v: StadiumStyle) => void;
-  onChangeDifficulty: (d: Difficulty) => void;
-  onChangeDuration: (d: MatchDuration) => void;
-  onChangeCamera: (c: CameraPreset) => void;
-  onStartMatch: () => void;
-  onBack: () => void;
-}
+type NationalConfedFilter = 'ALL' | 'CONMEBOL' | 'UEFA' | 'CAF' | 'CONCACAF_AFC';
 
-export function QuickMatchHub({
-  competitionId,
-  homeTeamId,
-  awayTeamId,
-  homeKitVariant,
-  awayKitVariant,
-  timeOfDay,
-  weather,
-  stadiumStyle,
-  difficulty,
-  duration,
-  cameraPreset,
-  onChangeCompetition,
-  onChangeHomeTeam,
-  onChangeAwayTeam,
-  onChangeHomeKit,
-  onChangeAwayKit,
-  onChangeTimeOfDay,
-  onChangeWeather,
-  onChangeStadiumStyle,
-  onChangeDifficulty,
-  onChangeDuration,
-  onChangeCamera,
-  onStartMatch,
-  onBack,
-}: QuickMatchHubProps) {
-  const teams = useMemo(() => getTeamsForCompetition(competitionId), [competitionId]);
-  const homeTeam = getTeamById(homeTeamId);
-  const awayTeam = getTeamById(awayTeamId);
-  const homePreview = applyKitVariant(homeTeam, homeKitVariant);
-  const awayPreview = applyKitVariant(awayTeam, awayKitVariant);
-  const [pickingSide, setPickingSide] = useState<'HOME' | 'AWAY'>('HOME');
-
-  const shuffleAway = () => {
-    const candidates = teams.filter((t) => t.id !== homeTeamId);
-    const picked = candidates[Math.floor(Math.random() * candidates.length)];
-    if (picked) onChangeAwayTeam(picked.id);
-  };
-
-  return (
-    <ModeShell
-      title="Partida Rápida"
-      onBack={onBack}
-      headerMeta={
-        <>
-          <span>11×11</span>
-          <span aria-hidden="true" className="text-indigo-300/40">·</span>
-          <span>{teams.length} clubes</span>
-        </>
-      }
-      footerSummary={
-        <span className="inline-flex items-center gap-2 truncate">
-          <strong className="text-white">{homeTeam.shortName}</strong>
-          <span className="text-indigo-300/60">×</span>
-          <strong className="text-white">{awayTeam.shortName}</strong>
-          <span aria-hidden="true" className="text-indigo-300/40 hidden sm:inline">·</span>
-          <span className="hidden sm:inline">
-            {TIME_OF_DAY_LABELS[timeOfDay]} · {weather === 'CLEAR' ? 'Firme' : WEATHER_LABELS[weather]}
-          </span>
-          <span aria-hidden="true" className="text-indigo-300/40 hidden sm:inline">·</span>
-          <span className="hidden sm:inline">{DIFFICULTY_LABELS[difficulty]}</span>
-        </span>
-      }
-      footerAction={
-        <PrimaryButton
-          onClick={onStartMatch}
-          icon={<Play className="w-5 h-5 fill-current shrink-0" />}
-          label="Iniciar Partida"
-        />
-      }
-    >
-      {/* Left: Confronto & Seleção de Clubes */}
-      <section className={`${PANEL_CLASS} md:col-span-6 gap-3`}>
-        <PanelHeading
-          title="Seleção de clubes"
-          aside={
-            <button
-              type="button"
-              onClick={shuffleAway}
-              className="min-h-[32px] px-2.5 rounded-lg text-xs font-medium text-indigo-200 hover:text-white hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-            >
-              <Shuffle className="w-3.5 h-3.5 shrink-0" />
-              <span>Sortear rival</span>
-            </button>
-          }
-        />
-
-        {/* Side switcher (Mandante vs Visitante) */}
-        <div className="shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPickingSide('HOME')}
-            aria-pressed={pickingSide === 'HOME'}
-            className={`min-h-[64px] rounded-xl px-3 py-2 flex items-center gap-2.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-              pickingSide === 'HOME'
-                ? 'bg-[#f2cb38]/16 ring-2 ring-[#f2cb38]'
-                : 'bg-black/22 hover:bg-white/[0.08]'
-            }`}
-          >
-            <JerseySwatch kit={homePreview} size={32} number={10} className="shrink-0" />
-            <div className="min-w-0 text-left">
-              <div className="text-[11px] font-medium text-indigo-200/75 leading-tight">
-                Mandante · <span className="text-[#f2cb38] font-bold tabular-nums">{homeTeam.rating}</span>
-              </div>
-              <div className="font-display text-base font-bold text-white truncate leading-tight">
-                {homeTeam.name}
-              </div>
-            </div>
-          </button>
-
-          <span className="font-display text-base font-bold text-indigo-300/60 px-1">VS</span>
-
-          <button
-            type="button"
-            onClick={() => setPickingSide('AWAY')}
-            aria-pressed={pickingSide === 'AWAY'}
-            className={`min-h-[64px] rounded-xl px-3 py-2 flex items-center justify-end gap-2.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-              pickingSide === 'AWAY'
-                ? 'bg-[#1bd2ec]/16 ring-2 ring-[#1bd2ec]'
-                : 'bg-black/22 hover:bg-white/[0.08]'
-            }`}
-          >
-            <div className="min-w-0 text-right">
-              <div className="text-[11px] font-medium text-indigo-200/75 leading-tight">
-                <span className="text-[#1bd2ec] font-bold tabular-nums">{awayTeam.rating}</span> · Visitante
-              </div>
-              <div className="font-display text-base font-bold text-white truncate leading-tight">
-                {awayTeam.name}
-              </div>
-            </div>
-            <JerseySwatch kit={awayPreview} size={32} number={9} className="shrink-0" />
-          </button>
-        </div>
-
-        {/* League selector */}
-        <label className="block shrink-0">
-          <span className="sr-only">Selecionar liga ou competição</span>
-          <select
-            value={competitionId}
-            onChange={(e) => onChangeCompetition(e.target.value as CompetitionId)}
-            className={SELECT_CLASS}
-          >
-            {COMPETITIONS.map((c) => (
-              <option key={c.id} value={c.id} className="bg-[#190f3d]">
-                {c.name} ({getTeamsForCompetition(c.id).length} clubes)
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <ClubGrid
-          teams={teams}
-          selectedId={pickingSide === 'HOME' ? homeTeamId : awayTeamId}
-          onSelect={(id) => (pickingSide === 'HOME' ? onChangeHomeTeam(id) : onChangeAwayTeam(id))}
-          accent={pickingSide === 'HOME' ? 'GOLD' : 'CYAN'}
-        />
-      </section>
-
-      {/* Right: Uniformes, Estádio & Regras da Partida */}
-      <section className={`${PANEL_CLASS} md:col-span-6 overflow-y-auto gap-4`}>
-        <div>
-          <PanelHeading title="Uniformes" />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <KitSelector
-              team={homeTeam}
-              value={homeKitVariant}
-              onChange={onChangeHomeKit}
-              label={`Mandante · ${homeTeam.shortName}`}
-              number={10}
-              accent="GOLD"
-            />
-            <KitSelector
-              team={awayTeam}
-              value={awayKitVariant}
-              onChange={onChangeAwayKit}
-              label={`Visitante · ${awayTeam.shortName}`}
-              number={9}
-              accent="CYAN"
-            />
-          </div>
-        </div>
-
-        <div className="border-t border-white/10 pt-3.5">
-          <PanelHeading title="Estádio e clima" />
-          <StadiumPicker value={stadiumStyle} onChange={onChangeStadiumStyle} />
-          <AtmospherePicker
-            timeOfDay={timeOfDay}
-            weather={weather}
-            onChangeTimeOfDay={onChangeTimeOfDay}
-            onChangeWeather={onChangeWeather}
-            compact
-          />
-        </div>
-
-        <div className="border-t border-white/10 pt-3.5">
-          <PanelHeading title="Configurações da partida" />
-          <MatchOptionsRow
-            difficulty={difficulty}
-            duration={duration}
-            cameraPreset={cameraPreset}
-            onChangeDifficulty={onChangeDifficulty}
-            onChangeDuration={onChangeDuration}
-            onChangeCamera={onChangeCamera}
-          />
-        </div>
-      </section>
-    </ModeShell>
+function filterNationalTeamsByConfed(teams: TeamKit[], confed: NationalConfedFilter): TeamKit[] {
+  if (confed === 'ALL') return teams;
+  if (confed === 'CONMEBOL') return teams.filter((t) => t.city === 'América do Sul');
+  if (confed === 'UEFA') return teams.filter((t) => t.city === 'Europa');
+  if (confed === 'CAF') return teams.filter((t) => t.city === 'África');
+  return teams.filter(
+    (t) =>
+      t.city === 'América do Norte' ||
+      t.city === 'América Central' ||
+      t.city === 'Ásia' ||
+      t.city === 'Oceania'
   );
 }
+
+interface CompetitionScopeTabsProps {
+  isNational: boolean;
+  onSelectClubTab: () => void;
+  onSelectNationalTab: () => void;
+}
+
+function CompetitionScopeTabs({
+  isNational,
+  onSelectClubTab,
+  onSelectNationalTab,
+}: CompetitionScopeTabsProps) {
+  return (
+    <div className="shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/28">
+      <button
+        type="button"
+        onClick={onSelectClubTab}
+        aria-pressed={!isNational}
+        className={`min-h-[36px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
+          !isNational
+            ? 'bg-white text-[#1a0f3d]'
+            : 'text-indigo-200/80 hover:text-white hover:bg-white/[0.08]'
+        }`}
+      >
+        <Shield className="w-3.5 h-3.5 shrink-0" />
+        <span>Clubes</span>
+      </button>
+      <button
+        type="button"
+        onClick={onSelectNationalTab}
+        aria-pressed={isNational}
+        className={`min-h-[36px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
+          isNational
+            ? 'bg-[#f2cb38] text-[#1a0f3d]'
+            : 'text-indigo-200/80 hover:text-white hover:bg-white/[0.08]'
+        }`}
+      >
+        <Flag className="w-3.5 h-3.5 shrink-0" />
+        <span>Seleções (50)</span>
+      </button>
+    </div>
+  );
+}
+
+/* QuickMatchHub is now dedicated in ./QuickMatchHub.tsx */
 
 /* -------------------------------------------------------------------------- */
 /*                                   CUP HUB                                  */
@@ -567,6 +376,7 @@ interface CupHubProps {
   timeOfDay: TimeOfDay;
   weather: Weather;
   stadiumStyle: StadiumStyle;
+  grassHeight: GrassHeight;
   difficulty: Difficulty;
   duration: MatchDuration;
   cameraPreset: CameraPreset;
@@ -577,6 +387,7 @@ interface CupHubProps {
   onChangeTimeOfDay: (v: TimeOfDay) => void;
   onChangeWeather: (v: Weather) => void;
   onChangeStadiumStyle: (v: StadiumStyle) => void;
+  onChangeGrassHeight: (v: GrassHeight) => void;
   onChangeDifficulty: (d: Difficulty) => void;
   onChangeDuration: (d: MatchDuration) => void;
   onChangeCamera: (c: CameraPreset) => void;
@@ -591,6 +402,7 @@ export function CupHub({
   timeOfDay,
   weather,
   stadiumStyle,
+  grassHeight,
   difficulty,
   duration,
   cameraPreset,
@@ -601,13 +413,23 @@ export function CupHub({
   onChangeTimeOfDay,
   onChangeWeather,
   onChangeStadiumStyle,
+  onChangeGrassHeight,
   onChangeDifficulty,
   onChangeDuration,
   onChangeCamera,
   onStartCup,
   onBack,
 }: CupHubProps) {
-  const teams = useMemo(() => getTeamsForCompetition(competitionId), [competitionId]);
+  const allCompTeams = useMemo(() => getTeamsForCompetition(competitionId), [competitionId]);
+  const isNational = competitionId === 'selecoes';
+  const [confedFilter, setConfedFilter] = useState<NationalConfedFilter>('ALL');
+  const [lastClubComp, setLastClubComp] = useState<CompetitionId>(() =>
+    competitionId === 'selecoes' ? 'brasileiro' : competitionId
+  );
+  const teams = useMemo(
+    () => (isNational ? filterNationalTeamsByConfed(allCompTeams, confedFilter) : allCompTeams),
+    [allCompTeams, confedFilter, isNational]
+  );
   const comp = getCompetitionById(competitionId);
   const myTeam = getTeamById(homeTeamId);
 
@@ -640,24 +462,68 @@ export function CupHub({
         />
       }
     >
-      {/* Left: Competição, Caminho da Taça & Clubes */}
+      {/* Left: Competição, Caminho da Taça & Clubes / Seleções */}
       <section className={`${PANEL_CLASS} md:col-span-6 gap-3`}>
-        <PanelHeading title="Escolha seu clube" />
+        <PanelHeading title={isNational ? 'Escolha sua seleção' : 'Escolha seu clube'} />
 
-        <label className="block shrink-0">
-          <span className="sr-only">Selecionar competição</span>
-          <select
-            value={competitionId}
-            onChange={(e) => onChangeCompetition(e.target.value as CompetitionId)}
-            className={SELECT_CLASS}
-          >
-            {COMPETITIONS.map((c) => (
-              <option key={c.id} value={c.id} className="bg-[#190f3d]">
-                {c.name} ({getTeamsForCompetition(c.id).length} clubes)
+        <CompetitionScopeTabs
+          isNational={isNational}
+          onSelectClubTab={() => {
+            if (isNational) onChangeCompetition(lastClubComp);
+          }}
+          onSelectNationalTab={() => {
+            if (!isNational) {
+              setLastClubComp(competitionId);
+              onChangeCompetition('selecoes');
+            }
+          }}
+        />
+
+        {isNational ? (
+          <label className="block shrink-0">
+            <span className="sr-only">Filtrar seleções por continente</span>
+            <select
+              value={confedFilter}
+              onChange={(e) => setConfedFilter(e.target.value as NationalConfedFilter)}
+              className={SELECT_CLASS}
+            >
+              <option value="ALL" className="bg-[#190f3d]">
+                Todas as Seleções ({allCompTeams.length} seleções)
               </option>
-            ))}
-          </select>
-        </label>
+              <option value="CONMEBOL" className="bg-[#190f3d]">
+                América do Sul — CONMEBOL
+              </option>
+              <option value="UEFA" className="bg-[#190f3d]">
+                Europa — UEFA
+              </option>
+              <option value="CAF" className="bg-[#190f3d]">
+                África — CAF
+              </option>
+              <option value="CONCACAF_AFC" className="bg-[#190f3d]">
+                Am. Norte, Ásia e Oceania
+              </option>
+            </select>
+          </label>
+        ) : (
+          <label className="block shrink-0">
+            <span className="sr-only">Selecionar competição</span>
+            <select
+              value={competitionId}
+              onChange={(e) => {
+                const nextId = e.target.value as CompetitionId;
+                setLastClubComp(nextId);
+                onChangeCompetition(nextId);
+              }}
+              className={SELECT_CLASS}
+            >
+              {CLUB_COMPETITIONS.map((c) => (
+                <option key={c.id} value={c.id} className="bg-[#190f3d]">
+                  {c.name} ({getTeamsForCompetition(c.id).length} clubes)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {/* Clean unboxed bracket flow */}
         <div className="shrink-0 flex items-center justify-between gap-2 rounded-xl bg-black/22 px-3 py-2.5">
@@ -722,6 +588,7 @@ export function CupHub({
             onChangeWeather={onChangeWeather}
             compact
           />
+          <GrassHeightPicker value={grassHeight} onChange={onChangeGrassHeight} />
         </div>
 
         <div className="border-t border-white/10 pt-3.5">
@@ -741,835 +608,261 @@ export function CupHub({
 }
 
 /* -------------------------------------------------------------------------- */
-/*                              MASTER LEAGUE HUB                             */
+/*                                TRAINING HUB                                */
 /* -------------------------------------------------------------------------- */
 
-interface MasterLeagueHubProps {
-  save: MasterLeagueSave;
+interface TrainingHubProps {
+  drill: TrainingDrillKind;
+  competitionId: CompetitionId;
+  homeTeamId: string;
+  awayTeamId: string;
+  homeKitVariant: KitVariant;
+  awayKitVariant: KitVariant;
   timeOfDay: TimeOfDay;
   weather: Weather;
-  stadiumStyle: StadiumStyle;
+  difficulty: Difficulty;
+  cameraPreset: CameraPreset;
+  onChangeDrill: (drill: TrainingDrillKind) => void;
+  onChangeCompetition: (compId: CompetitionId) => void;
+  onChangeHomeTeam: (teamId: string) => void;
+  onChangeAwayTeam: (teamId: string) => void;
+  onChangeHomeKit: (v: KitVariant) => void;
+  onChangeAwayKit: (v: KitVariant) => void;
   onChangeTimeOfDay: (v: TimeOfDay) => void;
   onChangeWeather: (v: Weather) => void;
-  onChangeStadiumStyle: (v: StadiumStyle) => void;
-  onChangeKit: (v: KitVariant) => void;
-  onPlayNext: () => void;
-  onBuyTransfer: (target: TransferTarget) => void;
-  onNextSeason: () => void;
-  onResetLeague: () => void;
+  onChangeDifficulty: (d: Difficulty) => void;
+  onChangeCamera: (c: CameraPreset) => void;
+  onStartTraining: () => void;
   onBack: () => void;
 }
 
-export function MasterLeagueHub({
-  save,
+export function TrainingHub({
+  drill,
+  competitionId,
+  homeTeamId,
+  awayTeamId,
+  homeKitVariant,
+  awayKitVariant,
   timeOfDay,
   weather,
-  stadiumStyle,
+  difficulty,
+  cameraPreset,
+  onChangeDrill,
+  onChangeCompetition,
+  onChangeHomeTeam,
+  onChangeAwayTeam,
+  onChangeHomeKit,
+  onChangeAwayKit,
   onChangeTimeOfDay,
   onChangeWeather,
-  onChangeStadiumStyle,
-  onChangeKit,
-  onPlayNext,
-  onBuyTransfer,
-  onNextSeason,
-  onResetLeague,
+  onChangeDifficulty,
+  onChangeCamera,
+  onStartTraining,
   onBack,
-}: MasterLeagueHubProps) {
-  const [tab, setTab] = useState<'TABLE' | 'MARKET'>('TABLE');
-  const comp = getCompetitionById(save.leagueId);
-  const myTeam = getTeamById(save.teamId);
-  const sorted = sortStandings(save.standings);
-  const totalRounds = save.fixtures.length;
-  const seasonFinished = save.round >= totalRounds;
-  const kitVariant: KitVariant = save.kitVariant ?? 'HOME';
-
-  const currentRoundFixtures = !seasonFinished ? save.fixtures[save.round] ?? [] : [];
-  const myFixture = currentRoundFixtures.find(
-    ([h, a]) => h === save.teamId || a === save.teamId
-  );
-  const opponentId = myFixture
-    ? myFixture[0] === save.teamId
-      ? myFixture[1]
-      : myFixture[0]
-    : null;
-  const opponentTeam = opponentId ? getTeamById(opponentId) : null;
-  const isHomeFixture = myFixture ? myFixture[0] === save.teamId : true;
-  const leaderId = sorted[0]?.teamId;
-  const myRank = Math.max(1, sorted.findIndex((r) => r.teamId === save.teamId) + 1);
-  const effectiveRating = Math.min(99, myTeam.rating + save.teamBonusRating);
+}: TrainingHubProps) {
+  const drillInfo =
+    TRAINING_DRILL_OPTIONS.find((d) => d.id === drill) ?? TRAINING_DRILL_OPTIONS[0];
+  const compTeams = useMemo(() => getTeamsForCompetition(competitionId), [competitionId]);
+  const homeTeam = getTeamById(homeTeamId);
+  const awayTeam = getTeamById(awayTeamId);
+  const homePreview = applyKitVariant(homeTeam, homeKitVariant);
+  const awayPreview = applyKitVariant(awayTeam, awayKitVariant);
 
   return (
     <ModeShell
-      title="Master League"
+      title="Treinamento · CT"
       onBack={onBack}
       headerMeta={
         <>
-          <span className="hidden sm:inline">{comp.name}</span>
-          <span aria-hidden="true" className="text-indigo-300/40 hidden sm:inline">·</span>
-          <span>Temp. {save.season}</span>
+          <span>{drillInfo.shortLabel}</span>
           <span aria-hidden="true" className="text-indigo-300/40">·</span>
-          <span className="font-semibold text-[#14e0aa]">€ {save.budget}M</span>
-          {save.titles > 0 && (
-            <>
-              <span aria-hidden="true" className="text-indigo-300/40">·</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-[#f2cb38]">
-                <Trophy className="w-3.5 h-3.5 shrink-0" />
-                {save.titles}
-              </span>
-            </>
-          )}
-        </>
-      }
-      footerSummary={
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="truncate">
-            {seasonFinished
-              ? `Fim da temporada · ${myRank}º lugar`
-              : `Rodada ${Math.min(save.round + 1, totalRounds)}/${totalRounds} · ${isHomeFixture ? 'Em casa' : 'Fora'}`}
-          </span>
-          <span aria-hidden="true" className="text-indigo-300/40 hidden sm:inline">·</span>
-          <button
-            type="button"
-            onClick={onResetLeague}
-            className="hidden sm:inline text-xs text-indigo-300/75 hover:text-rose-300 whitespace-nowrap cursor-pointer transition-colors"
-          >
-            Trocar clube ou reiniciar
-          </button>
-        </div>
-      }
-      footerAction={
-        !seasonFinished && opponentTeam ? (
-          <PrimaryButton
-            onClick={onPlayNext}
-            icon={<Play className="w-5 h-5 fill-current shrink-0" />}
-            label={`Jogar Rodada ${save.round + 1}`}
-          />
-        ) : (
-          <PrimaryButton
-            onClick={onNextSeason}
-            icon={<RotateCcw className="w-4 h-4 shrink-0" />}
-            label={`Temporada ${save.season + 1}`}
-          />
-        )
-      }
-    >
-      {/* Left (wider): Tabela / Mercado */}
-      <section className={`${PANEL_CLASS} md:col-span-7 gap-3 overflow-hidden`}>
-        <div className="shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/25">
-          <button
-            type="button"
-            onClick={() => setTab('TABLE')}
-            aria-pressed={tab === 'TABLE'}
-            className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-              tab === 'TABLE'
-                ? 'bg-white text-[#1a0f3d]'
-                : 'text-indigo-200/80 hover:text-white hover:bg-white/[0.08]'
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5 shrink-0" />
-            <span>Classificação</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('MARKET')}
-            aria-pressed={tab === 'MARKET'}
-            className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-              tab === 'MARKET'
-                ? 'bg-[#f2cb38] text-[#1a0f3d]'
-                : 'text-indigo-200/80 hover:text-white hover:bg-white/[0.08]'
-            }`}
-          >
-            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-            <span>Mercado da bola</span>
-          </button>
-        </div>
-
-        <div className="flex-1 min-h-[160px] overflow-y-auto pr-1">
-          {tab === 'TABLE' ? (
-            <table className="w-full text-xs tabular-nums">
-              <thead className="sticky top-0 bg-[#190f3d] text-indigo-200/75 border-b border-white/10">
-                <tr>
-                  <th className="py-2 px-1.5 text-left font-medium w-7">#</th>
-                  <th className="py-2 px-1.5 text-left font-medium">Clube</th>
-                  <th className="py-2 px-1.5 text-center font-bold text-white">P</th>
-                  <th className="py-2 px-1.5 text-center font-medium">J</th>
-                  <th className="py-2 px-1.5 text-center font-medium">V</th>
-                  <th className="py-2 px-1.5 text-center font-medium">E</th>
-                  <th className="py-2 px-1.5 text-center font-medium">D</th>
-                  <th className="py-2 px-1.5 text-right font-medium">SG</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.07]">
-                {sorted.map((row, idx) => {
-                  const team = getTeamById(row.teamId);
-                  const isMine = row.teamId === save.teamId;
-                  const gd = row.gf - row.ga;
-                  return (
-                    <tr
-                      key={row.teamId}
-                      className={
-                        isMine ? 'bg-[#f2cb38]/14 text-white font-semibold' : 'text-indigo-100/90'
-                      }
-                    >
-                      <td className="py-2 px-1.5 text-indigo-200/65">{idx + 1}</td>
-                      <td className="py-2 px-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <TeamCrest kit={team} size={20} />
-                          <span className="truncate">{team.name}</span>
-                        </div>
-                      </td>
-                      <td className="py-2 px-1.5 text-center font-extrabold text-white">
-                        {row.points}
-                      </td>
-                      <td className="py-2 px-1.5 text-center">{row.played}</td>
-                      <td className="py-2 px-1.5 text-center">{row.won}</td>
-                      <td className="py-2 px-1.5 text-center">{row.drawn}</td>
-                      <td className="py-2 px-1.5 text-center">{row.lost}</td>
-                      <td className="py-2 px-1.5 text-right">{gd > 0 ? `+${gd}` : gd}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <div className="divide-y divide-white/[0.08]">
-              {save.transfers.map((tr) => {
-                const canAfford = save.budget >= tr.price && !tr.bought;
-                return (
-                  <div
-                    key={tr.id}
-                    className="flex items-center justify-between gap-3 py-2.5 px-1"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white truncate">{tr.name}</div>
-                      <div className="text-xs text-indigo-200/75 tabular-nums">
-                        {tr.role} · +{tr.ratingBoost} força · € {tr.price}M
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => onBuyTransfer(tr)}
-                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-                        tr.bought
-                          ? 'bg-[#14e0aa]/18 text-[#14e0aa] cursor-default'
-                          : canAfford
-                            ? 'bg-[#f2cb38] text-[#1a0f3d] hover:bg-[#ffd64a] cursor-pointer'
-                            : 'bg-white/[0.06] text-indigo-200/45 cursor-not-allowed'
-                      }`}
-                    >
-                      {tr.bought ? 'Contratado' : 'Comprar'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Right: Clube, Próximo Confronto, Uniforme & Estádio */}
-      <section className={`${PANEL_CLASS} md:col-span-5 overflow-y-auto gap-4`}>
-        <div className="flex items-center gap-3.5 min-w-0">
-          <TeamCrest kit={myTeam} size={44} />
-          <div className="min-w-0">
-            <h2 className="font-display text-2xl font-bold leading-tight text-white truncate">
-              {myTeam.name}
-            </h2>
-            <p className="text-xs text-indigo-200/80 tabular-nums truncate">
-              {myRank}º lugar · Força <strong className="text-[#f2cb38]">{effectiveRating}</strong>
-              {save.teamBonusRating > 0 && (
-                <span className="text-[#14e0aa]"> (+{save.teamBonusRating})</span>
-              )}
-            </p>
-          </div>
-        </div>
-
-        <div className="border-t border-white/10 pt-3.5">
-          {!seasonFinished && opponentTeam ? (
-            <>
-              <PanelHeading
-                title="Próximo confronto"
-                aside={
-                  <span className="text-xs text-indigo-200/75">
-                    {isHomeFixture ? 'Em casa' : 'Fora'}
-                  </span>
-                }
-              />
-              <div className="rounded-xl bg-black/22 px-4 py-3 flex items-center justify-around gap-3">
-                <div className="flex flex-col items-center gap-1 min-w-0">
-                  <TeamCrest kit={isHomeFixture ? myTeam : opponentTeam} size={36} />
-                  <span className="font-display text-sm font-bold text-white truncate max-w-[96px]">
-                    {(isHomeFixture ? myTeam : opponentTeam).shortName}
-                  </span>
-                </div>
-                <span className="font-display text-lg font-bold text-indigo-300/60">VS</span>
-                <div className="flex flex-col items-center gap-1 min-w-0">
-                  <TeamCrest kit={isHomeFixture ? opponentTeam : myTeam} size={36} />
-                  <span className="font-display text-sm font-bold text-white truncate max-w-[96px]">
-                    {(isHomeFixture ? opponentTeam : myTeam).shortName}
-                  </span>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="rounded-xl bg-black/25 px-4 py-4 text-center space-y-1.5">
-              <Trophy
-                className={`w-7 h-7 mx-auto ${
-                  leaderId === save.teamId ? 'text-[#f2cb38]' : 'text-indigo-200/60'
-                }`}
-              />
-              <h3 className="font-display text-xl font-bold text-white">
-                {leaderId === save.teamId ? 'Campeão da Liga!' : `Fim da temporada (${myRank}º)`}
-              </h3>
-            </div>
-          )}
-        </div>
-
-        <div className="border-t border-white/10 pt-3.5">
-          <KitSelector
-            team={myTeam}
-            value={kitVariant}
-            onChange={onChangeKit}
-            label="Uniforme do clube"
-            number={10}
-            accent="GOLD"
-          />
-        </div>
-
-        <div className="border-t border-white/10 pt-3.5">
-          <PanelHeading title="Estádio e clima" />
-          <StadiumPicker value={stadiumStyle} onChange={onChangeStadiumStyle} />
-          <AtmospherePicker
-            timeOfDay={timeOfDay}
-            weather={weather}
-            onChangeTimeOfDay={onChangeTimeOfDay}
-            onChangeWeather={onChangeWeather}
-            compact
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={onResetLeague}
-          className="sm:hidden self-start text-xs text-indigo-300/80 hover:text-rose-300 cursor-pointer"
-        >
-          Trocar clube ou reiniciar temporada
-        </button>
-      </section>
-    </ModeShell>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/*                               STAR CAREER HUB                              */
-/* -------------------------------------------------------------------------- */
-
-interface StarCareerHubProps {
-  star: StarPlayerSave;
-  timeOfDay: TimeOfDay;
-  weather: Weather;
-  stadiumStyle: StadiumStyle;
-  onChangeTimeOfDay: (v: TimeOfDay) => void;
-  onChangeWeather: (v: Weather) => void;
-  onChangeStadiumStyle: (v: StadiumStyle) => void;
-  onUpdateStar: (next: StarPlayerSave) => void;
-  onPlayMatch: () => void;
-  onBack: () => void;
-}
-
-export function StarCareerHub({
-  star,
-  timeOfDay,
-  weather,
-  stadiumStyle,
-  onChangeTimeOfDay,
-  onChangeWeather,
-  onChangeStadiumStyle,
-  onUpdateStar,
-  onPlayMatch,
-  onBack,
-}: StarCareerHubProps) {
-  const [rightTab, setRightTab] = useState<'APPEARANCE' | 'CAREER'>('APPEARANCE');
-  const leagueTeams = getTeamsForCompetition(star.leagueId);
-  const myTeam = getTeamById(star.teamId);
-  const kitVariant: KitVariant = star.kitVariant ?? 'HOME';
-  const previewKit = useMemo(() => applyKitVariant(myTeam, kitVariant), [myTeam, kitVariant]);
-  const hairStyle = star.hairStyle ?? 0;
-  const hairColor = star.hairColor ?? STAR_HAIR_COLOR_OPTIONS[0].hex;
-  const jerseyStyle: StarJerseyStyle = star.jerseyStyle ?? 'SHORT';
-  const activeBoot = getStarBootOption(star.bootColor);
-  const activeHairLabel =
-    STAR_HAIR_STYLE_OPTIONS.find((h) => h.id === hairStyle)?.label ?? STAR_HAIR_STYLE_OPTIONS[0].label;
-  const activeHairColorLabel =
-    STAR_HAIR_COLOR_OPTIONS.find((c) => c.hex.toLowerCase() === hairColor.toLowerCase())?.label ??
-    'Personalizado';
-  const spentPoints = star.speedBonus + star.shotBonus + star.staminaBonus;
-  const availablePoints = Math.max(0, star.level - 1 - spentPoints);
-  const xpForNext = 120;
-  const xpPct = Math.min(100, Math.round((star.xp / xpForNext) * 100));
-
-  const upgradeStat = (key: 'speedBonus' | 'shotBonus' | 'staminaBonus') => {
-    if (availablePoints <= 0) return;
-    const current = star[key];
-    if (current >= 10) return;
-    onUpdateStar({
-      ...star,
-      [key]: current + 1,
-      overall: Math.min(99, star.overall + 1),
-    });
-  };
-
-  return (
-    <ModeShell
-      title="Rumo ao Estrelato"
-      onBack={onBack}
-      headerMeta={
-        <>
-          <span>Nível {star.level}</span>
-          <span aria-hidden="true" className="text-indigo-300/40">·</span>
-          <span className="font-semibold text-[#f2cb38]">GER {star.overall}</span>
+          <span>Tempo Livre</span>
         </>
       }
       footerSummary={
         <span className="inline-flex items-center gap-2 truncate">
-          <strong className="text-white">
-            #{star.number} {star.name || 'Craque'}
-          </strong>
-          <span aria-hidden="true" className="text-indigo-300/40">·</span>
-          <span>{myTeam.shortName}</span>
+          <strong className="text-[#f2cb38]">{drillInfo.title}</strong>
           <span aria-hidden="true" className="text-indigo-300/40 hidden sm:inline">·</span>
-          <span className="hidden sm:inline">Câmera em 3ª pessoa</span>
+          <span className="text-white hidden sm:inline">
+            {drillInfo.needsOpponent ? `${homeTeam.shortName} × ${awayTeam.shortName}` : homeTeam.shortName}
+          </span>
         </span>
       }
       footerAction={
         <PrimaryButton
-          onClick={onPlayMatch}
-          icon={<Play className="w-5 h-5 fill-current shrink-0" />}
-          label="Entrar em Campo"
+          onClick={onStartTraining}
+          icon={<Play className="w-4 h-4 fill-current" />}
+          label="Iniciar Treino"
         />
       }
     >
-      {/* Left: Identidade do Jogador & Escolha do Clube */}
-      <section className={`${PANEL_CLASS} md:col-span-6 gap-3`}>
-        <PanelHeading title="Identidade do jogador" />
-
-        <div className="shrink-0 flex items-end gap-3">
-          <div className="w-11 h-11 rounded-xl bg-[#f2cb38]/18 flex items-center justify-center shrink-0">
-            <User className="w-5 h-5 text-[#f2cb38]" />
-          </div>
-          <div className="flex-1 min-w-0 grid grid-cols-4 gap-2.5">
-            <label className="col-span-3 block min-w-0">
-              <span className="block text-xs font-medium text-indigo-200/80 mb-1">
-                Nome na camisa
-              </span>
-              <input
-                type="text"
-                maxLength={14}
-                value={star.name}
-                onChange={(e) => onUpdateStar({ ...star, name: e.target.value })}
-                className="w-full min-h-[40px] rounded-xl bg-black/30 border border-white/12 px-3 text-sm font-semibold text-white outline-none focus:border-[#f2cb38]"
-              />
-            </label>
-            <label className="col-span-1 block min-w-0">
-              <span className="block text-xs font-medium text-indigo-200/80 mb-1">Número</span>
-              <input
-                type="number"
-                min={1}
-                max={99}
-                value={star.number}
-                onChange={(e) =>
-                  onUpdateStar({
-                    ...star,
-                    number: Math.max(1, Math.min(99, Number(e.target.value) || 10)),
-                  })
-                }
-                className="w-full min-h-[40px] rounded-xl bg-black/30 border border-white/12 px-2 text-sm font-bold text-center text-white outline-none focus:border-[#f2cb38] tabular-nums"
-              />
-            </label>
-          </div>
+      {/* Left: Drill selector */}
+      <section className={`${PANEL_CLASS} md:col-span-5`}>
+        <PanelHeading title="Modalidade de Treino" />
+        <div className="grid grid-cols-1 gap-2 overflow-y-auto pr-1">
+          {TRAINING_DRILL_OPTIONS.map((opt) => {
+            const active = opt.id === drill;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeDrill(opt.id)}
+                className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+                  active
+                    ? 'border-[#f2cb38] bg-[#f2cb38]/14 shadow-[0_0_0_1px_rgba(242,203,56,0.3)]'
+                    : 'border-white/10 bg-black/22 hover:border-white/25 hover:bg-white/[0.06]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`font-display text-lg font-bold leading-none ${active ? 'text-[#f2cb38]' : 'text-white'}`}>
+                    {opt.title}
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200/70">
+                    {opt.needsOpponent ? 'Com rival' : 'Solo'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-indigo-200/80 leading-snug">
+                  {opt.subtitle}
+                </p>
+              </button>
+            );
+          })}
         </div>
+      </section>
 
-        <div className="shrink-0 grid grid-cols-2 gap-2.5">
-          <label className="block min-w-0">
-            <span className="block text-xs font-medium text-indigo-200/80 mb-1">Posição</span>
-            <select
-              value={star.position}
-              onChange={(e) => onUpdateStar({ ...star, position: e.target.value as StarPosition })}
-              className={SELECT_CLASS}
-            >
-              {(Object.keys(STAR_POSITION_LABELS) as StarPosition[]).map((pos) => (
-                <option key={pos} value={pos} className="bg-[#190f3d]">
-                  {STAR_POSITION_LABELS[pos]}
-                </option>
-              ))}
-            </select>
-          </label>
+      {/* Right: Team(s) & Environment */}
+      <section className={`${PANEL_CLASS} md:col-span-7 gap-3 overflow-y-auto`}>
+        <PanelHeading title="Clubes & Ajustes" />
 
-          <label className="block min-w-0">
-            <span className="block text-xs font-medium text-indigo-200/80 mb-1">Liga</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-xl border border-white/10 bg-black/22 p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <TeamCrest kit={homePreview} size={28} />
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200/70">
+                  Seu Time
+                </div>
+                <div className="text-xs font-bold text-white truncate">{homeTeam.name}</div>
+              </div>
+            </div>
             <select
-              value={star.leagueId}
-              onChange={(e) => {
-                const nextLeague = e.target.value as CompetitionId;
-                const teams = getTeamsForCompetition(nextLeague);
-                onUpdateStar({
-                  ...star,
-                  leagueId: nextLeague,
-                  teamId: teams[0]?.id ?? star.teamId,
-                });
-              }}
+              value={competitionId}
+              onChange={(e) => onChangeCompetition(e.target.value as CompetitionId)}
               className={SELECT_CLASS}
+              aria-label="Liga"
             >
               {COMPETITIONS.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#190f3d]">
+                <option key={c.id} value={c.id} className="bg-[#150c33]">
                   {c.name}
                 </option>
               ))}
             </select>
-          </label>
-        </div>
-
-        <div className="border-t border-white/10 pt-3 flex-1 min-h-0 flex flex-col">
-          <PanelHeading
-            title="Clube atual"
-            aside={<span className="text-xs text-[#f2cb38] font-medium">{myTeam.name}</span>}
-          />
-          <ClubGrid
-            teams={leagueTeams}
-            selectedId={star.teamId}
-            onSelect={(id) => onUpdateStar({ ...star, teamId: id })}
-            accent="GOLD"
-          />
-        </div>
-      </section>
-
-      {/* Right: Editar Boneco (3D) & Carreira / Estádio */}
-      <section className={`${PANEL_CLASS} md:col-span-6 gap-3 overflow-hidden`}>
-        <div className="shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/25">
-          <button
-            type="button"
-            onClick={() => setRightTab('APPEARANCE')}
-            aria-pressed={rightTab === 'APPEARANCE'}
-            className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-              rightTab === 'APPEARANCE'
-                ? 'bg-white text-[#1a0f3d]'
-                : 'text-indigo-200/80 hover:text-white hover:bg-white/[0.08]'
-            }`}
-          >
-            <Shirt className="w-3.5 h-3.5 shrink-0" />
-            <span>Editar boneco</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightTab('CAREER')}
-            aria-pressed={rightTab === 'CAREER'}
-            className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-              rightTab === 'CAREER'
-                ? 'bg-white text-[#1a0f3d]'
-                : 'text-indigo-200/80 hover:text-white hover:bg-white/[0.08]'
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              Carreira e estádio
-              {availablePoints > 0 ? ` (+${availablePoints})` : ''}
-            </span>
-          </button>
-        </div>
-
-        {rightTab === 'APPEARANCE' ? (
-          <div className="md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-1 space-y-3.5">
-            <StarPlayerPreview3D
-              kit={previewKit}
-              name={star.name}
-              number={star.number}
-              hairStyle={hairStyle}
-              hairColor={hairColor}
-              jerseyStyle={jerseyStyle}
-              bootColor={activeBoot.color}
+            <select
+              value={homeTeamId}
+              onChange={(e) => onChangeHomeTeam(e.target.value)}
+              className={SELECT_CLASS}
+              aria-label="Seu time"
+            >
+              {compTeams.map((t) => (
+                <option key={t.id} value={t.id} className="bg-[#150c33]">
+                  {t.name} ({t.rating})
+                </option>
+              ))}
+            </select>
+            <KitSelector
+              team={homeTeam}
+              value={homeKitVariant}
+              onChange={onChangeHomeKit}
+              label={`Seu time · ${homeTeam.shortName}`}
+              number={10}
+              accent="GOLD"
             />
-
-            {/* Cabelo */}
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-medium text-indigo-200/80">Cabelo</span>
-                <span className="text-xs font-semibold text-[#f2cb38]">{activeHairLabel}</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                {STAR_HAIR_STYLE_OPTIONS.map((style) => {
-                  const active = hairStyle === style.id;
-                  return (
-                    <button
-                      key={style.id}
-                      type="button"
-                      onClick={() => onUpdateStar({ ...star, hairStyle: style.id })}
-                      aria-pressed={active}
-                      className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-semibold truncate cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-                        active
-                          ? 'bg-[#f2cb38] text-[#1a0f3d]'
-                          : 'bg-black/25 text-indigo-100/85 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      {style.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Cor do cabelo */}
-            <div className="border-t border-white/10 pt-3">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-medium text-indigo-200/80">Cor do cabelo</span>
-                <span className="text-xs font-semibold text-[#f2cb38]">
-                  {activeHairColorLabel}
-                </span>
-              </div>
-              <div className="grid grid-cols-8 gap-1.5">
-                {STAR_HAIR_COLOR_OPTIONS.map((opt) => {
-                  const active = hairColor.toLowerCase() === opt.hex.toLowerCase();
-                  return (
-                    <button
-                      key={opt.hex}
-                      type="button"
-                      title={opt.label}
-                      aria-label={`Cor do cabelo: ${opt.label}`}
-                      aria-pressed={active}
-                      onClick={() => onUpdateStar({ ...star, hairColor: opt.hex })}
-                      className={`min-h-[40px] rounded-xl flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-                        active
-                          ? 'bg-[#f2cb38]/20 ring-2 ring-[#f2cb38]'
-                          : 'bg-black/25 hover:bg-white/10'
-                      }`}
-                    >
-                      <span
-                        className="w-6 h-6 rounded-full border border-white/25 shrink-0"
-                        style={{ backgroundColor: opt.hex }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Estilo de camisa */}
-            <div className="border-t border-white/10 pt-3">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-medium text-indigo-200/80">Estilo de camisa</span>
-                <span className="text-xs font-semibold text-[#f2cb38]">
-                  {STAR_JERSEY_STYLE_LABELS[jerseyStyle]}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {(['SHORT', 'LONG', 'UNDERSHIRT', 'TUCKED'] as StarJerseyStyle[]).map((style) => {
-                  const active = jerseyStyle === style;
-                  return (
-                    <button
-                      key={style}
-                      type="button"
-                      onClick={() => onUpdateStar({ ...star, jerseyStyle: style })}
-                      aria-pressed={active}
-                      className={`min-h-[40px] rounded-xl px-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-                        active
-                          ? 'bg-[#f2cb38] text-[#1a0f3d]'
-                          : 'bg-black/25 text-indigo-100/85 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      {STAR_JERSEY_STYLE_LABELS[style]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Chuteira */}
-            <div className="border-t border-white/10 pt-3">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-medium text-indigo-200/80">Chuteira</span>
-                <span className="text-xs font-semibold text-[#f2cb38]">{activeBoot.label}</span>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
-                {STAR_BOOT_OPTIONS.map((boot) => {
-                  const active = activeBoot.id === boot.id;
-                  return (
-                    <button
-                      key={boot.id}
-                      type="button"
-                      title={boot.label}
-                      aria-label={`Chuteira: ${boot.label}`}
-                      aria-pressed={active}
-                      onClick={() => onUpdateStar({ ...star, bootColor: boot.color })}
-                      className={`min-h-[42px] rounded-xl flex flex-col items-center justify-center gap-0.5 p-1.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-                        active
-                          ? 'bg-[#f2cb38]/20 ring-2 ring-[#f2cb38]'
-                          : 'bg-black/25 hover:bg-white/10'
-                      }`}
-                    >
-                      <span
-                        className="w-6 h-3.5 rounded-t-md rounded-b-sm border border-white/25"
-                        style={{
-                          backgroundColor: boot.color,
-                          borderBottomWidth: 3,
-                          borderBottomColor: boot.soleColor,
-                        }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
-        ) : (
-          <div className="md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-1 space-y-4">
-            <div>
-              <PanelHeading
-                title="Resumo da carreira"
-                aside={
-                  <span className="text-xs text-indigo-200/75 tabular-nums">
-                    {star.xp}/{xpForNext} XP
-                  </span>
-                }
-              />
-              <div className="grid grid-cols-4 gap-2 tabular-nums mb-3">
-                <StatTile label="Jogos" value={star.matches} />
-                <StatTile label="Gols" value={star.goals} accent />
-                <StatTile label="Assists" value={star.assists} />
-                <StatTile label="Nota" value={star.avgRating.toFixed(1)} accent />
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                <div
-                  style={{ width: `${xpPct}%` }}
-                  className="h-full bg-[#f2cb38] transition-all duration-300"
-                />
-              </div>
-            </div>
 
-            <div className="border-t border-white/10 pt-3.5">
-              <PanelHeading
-                title="Atributos"
-                aside={
-                  <span
-                    className={`text-xs font-semibold tabular-nums ${
-                      availablePoints > 0 ? 'text-[#14e0aa]' : 'text-indigo-200/70'
-                    }`}
-                  >
-                    {availablePoints} {availablePoints === 1 ? 'ponto livre' : 'pontos livres'}
-                  </span>
-                }
-              />
-              <div className="space-y-2">
-                <UpgradeRow
-                  label="Velocidade"
-                  level={star.speedBonus}
-                  canUpgrade={availablePoints > 0 && star.speedBonus < 10}
-                  onUpgrade={() => upgradeStat('speedBonus')}
-                />
-                <UpgradeRow
-                  label="Finalização"
-                  level={star.shotBonus}
-                  canUpgrade={availablePoints > 0 && star.shotBonus < 10}
-                  onUpgrade={() => upgradeStat('shotBonus')}
-                />
-                <UpgradeRow
-                  label="Fôlego"
-                  level={star.staminaBonus}
-                  canUpgrade={availablePoints > 0 && star.staminaBonus < 10}
-                  onUpgrade={() => upgradeStat('staminaBonus')}
-                />
+          {drillInfo.needsOpponent ? (
+            <div className="rounded-xl border border-white/10 bg-black/22 p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <TeamCrest kit={awayPreview} size={28} />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200/70">
+                    Adversário
+                  </div>
+                  <div className="text-xs font-bold text-white truncate">{awayTeam.name}</div>
+                </div>
               </div>
-            </div>
-
-            <div className="border-t border-white/10 pt-3.5">
+              <select
+                value={awayTeamId}
+                onChange={(e) => onChangeAwayTeam(e.target.value)}
+                className={SELECT_CLASS}
+                aria-label="Time adversário"
+              >
+                {compTeams
+                  .filter((t) => t.id !== homeTeamId)
+                  .map((t) => (
+                    <option key={t.id} value={t.id} className="bg-[#150c33]">
+                      {t.name} ({t.rating})
+                    </option>
+                  ))}
+              </select>
               <KitSelector
-                team={myTeam}
-                value={kitVariant}
-                onChange={(next) => onUpdateStar({ ...star, kitVariant: next })}
-                label="Uniforme"
-                number={star.number}
-                accent="GOLD"
+                team={awayTeam}
+                value={awayKitVariant}
+                onChange={onChangeAwayKit}
+                label={`Rival · ${awayTeam.shortName}`}
+                number={9}
+                accent="CYAN"
               />
             </div>
-
-            <div className="border-t border-white/10 pt-3.5">
-              <PanelHeading title="Estádio e clima" />
-              <StadiumPicker value={stadiumStyle} onChange={onChangeStadiumStyle} />
-              <AtmospherePicker
-                timeOfDay={timeOfDay}
-                weather={weather}
-                onChangeTimeOfDay={onChangeTimeOfDay}
-                onChangeWeather={onChangeWeather}
-                compact
-              />
-              <p className="mt-2.5 text-xs text-indigo-200/70">
-                Sem a bola, toque em Passe (ou K) para pedir o passe dos companheiros.
+          ) : (
+            <div className="rounded-xl border border-dashed border-white/15 bg-black/15 p-4 flex flex-col items-center justify-center text-center">
+              <Shirt className="w-7 h-7 text-[#14e0aa]/80 mb-1.5" />
+              <div className="text-xs font-semibold text-white">Sem adversário</div>
+              <p className="mt-1 text-[11px] text-indigo-200/70">
+                Campo aberto no CT para treinar dribles, passes, cavadinha e chutes colocados.
               </p>
             </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-semibold text-indigo-200/80">Dificuldade da IA</span>
+            <select
+              value={difficulty}
+              onChange={(e) => onChangeDifficulty(e.target.value as Difficulty)}
+              className={SELECT_CLASS}
+            >
+              {(['EASY', 'MEDIUM', 'HARD'] as Difficulty[]).map((d) => (
+                <option key={d} value={d} className="bg-[#150c33]">
+                  {DIFFICULTY_LABELS[d]}
+                </option>
+              ))}
+            </select>
           </div>
-        )}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-semibold text-indigo-200/80">Câmera</span>
+            <select
+              value={cameraPreset}
+              onChange={(e) => onChangeCamera(e.target.value as CameraPreset)}
+              className={SELECT_CLASS}
+            >
+              {(['BROADCAST', 'ELEVATED', 'CLOSE', 'PLAYER'] as CameraPreset[]).map((c) => (
+                <option key={c} value={c} className="bg-[#150c33]">
+                  {CAMERA_LABELS[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <AtmospherePicker
+          timeOfDay={timeOfDay}
+          weather={weather}
+          onChangeTimeOfDay={onChangeTimeOfDay}
+          onChangeWeather={onChangeWeather}
+        />
       </section>
     </ModeShell>
   );
 }
 
-function StatTile({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string | number;
-  accent?: boolean;
-}) {
-  return (
-    <div className="rounded-xl bg-black/22 py-2 px-1 text-center">
-      <div
-        className={`font-display text-2xl font-bold leading-none ${
-          accent ? 'text-[#f2cb38]' : 'text-white'
-        }`}
-      >
-        {value}
-      </div>
-      <div className="mt-1 text-[11px] text-indigo-200/75">{label}</div>
-    </div>
-  );
-}
-
-function UpgradeRow({
-  label,
-  level,
-  canUpgrade,
-  onUpgrade,
-}: {
-  label: string;
-  level: number;
-  canUpgrade: boolean;
-  onUpgrade: () => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between text-xs mb-1">
-          <span className="font-medium text-white">{label}</span>
-          <span className="tabular-nums text-indigo-200/75">+{level}/10</span>
-        </div>
-        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-          <div style={{ width: `${level * 10}%` }} className="h-full bg-[#14e0aa]" />
-        </div>
-      </div>
-      <button
-        type="button"
-        disabled={!canUpgrade}
-        onClick={onUpgrade}
-        className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-0.5 shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-          canUpgrade
-            ? 'bg-[#f2cb38] text-[#1a0f3d] hover:bg-[#ffd64a] cursor-pointer'
-            : 'bg-white/[0.06] text-indigo-200/40 cursor-not-allowed'
-        }`}
-      >
-        <ArrowUpRight className="w-3.5 h-3.5" />
-        <span>+1</span>
-      </button>
-    </div>
-  );
-}

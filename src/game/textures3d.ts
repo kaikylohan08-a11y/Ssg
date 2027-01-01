@@ -64,16 +64,29 @@ export function heightCanvasToNormalTexture(
   return tex;
 }
 
+let cachedMicroGrass: {
+  detailMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} | null = null;
+
 /**
- * Generates a seamlessly tileable 512x512 high-frequency grass blade micro-detail
- * albedo + micro-normal pair so broadcast and close-up cameras resolve razor-sharp
- * individual grass blades, root shadows, and crisp sunlit blade tips.
+ * Generates (and caches) a seamlessly tileable 512x512 high-frequency grass blade micro-detail
+ * albedo + micro-normal pair so broadcast and close-up cameras resolve crisp grass blades
+ * with instant match load times.
  */
 export function createMicroGrassTextures(maxAnisotropy = 8): {
   detailMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  const s = 1024;
+  if (cachedMicroGrass) {
+    if (cachedMicroGrass.detailMap.anisotropy < maxAnisotropy) {
+      cachedMicroGrass.detailMap.anisotropy = maxAnisotropy;
+      cachedMicroGrass.normalMap.anisotropy = maxAnisotropy;
+    }
+    return cachedMicroGrass;
+  }
+
+  const s = 512;
   const aCanvas = document.createElement('canvas');
   aCanvas.width = s;
   aCanvas.height = s;
@@ -96,46 +109,42 @@ export function createMicroGrassTextures(maxAnisotropy = 8): {
     return (seed - 1) / 2147483646;
   };
 
-  // 72,000 razor-crisp, seamlessly wrapped individual grass blades + dark root crevices (real ~2mm turf scale!)
-  for (let i = 0; i < 72000; i++) {
+  // 18,000 crisp, seamlessly wrapped individual grass blades + dark root crevices
+  for (let i = 0; i < 18000; i++) {
     const bx = rand() * s;
     const by = rand() * s;
     const ang = (rand() - 0.5) * 1.35 + (i % 2 === 0 ? 0.22 : -0.22);
-    const len = 4.5 + rand() * 8.5;
+    const len = 3.2 + rand() * 5.8;
     const dx = Math.cos(ang) * len;
     const dy = Math.sin(ang) * len;
-    const lw = 1.0 + rand() * 1.15;
+    const lw = 0.85 + rand() * 0.9;
 
     const mod = i % 10;
     let aCol: string;
     let hVal: number;
     if (mod === 0 || mod === 1) {
-      // Deep root crevice shadow between individual grass blades
       aCol = 'rgba(62, 74, 46, 0.72)';
       hVal = 42 + Math.floor(rand() * 28);
     } else if (mod === 2 || mod === 3) {
-      // Crisp sunlit grass leaf edge & tip
       aCol = 'rgba(246, 252, 236, 0.68)';
       hVal = 192 + Math.floor(rand() * 52);
     } else if (mod <= 6) {
-      // Lush ryegrass mid-blade
       aCol = 'rgba(202, 218, 178, 0.62)';
       hVal = 148 + Math.floor(rand() * 34);
     } else {
-      // Rich shaded grass blade
       aCol = 'rgba(116, 134, 92, 0.62)';
       hVal = 92 + Math.floor(rand() * 32);
     }
 
     const hCol = `rgb(${hVal},${hVal},${hVal})`;
-    const wrapOffsets = (bx < 16 || bx > s - 16 || by < 16 || by > s - 16)
+    const wrapOffsets = (bx < 12 || bx > s - 12 || by < 12 || by > s - 12)
       ? [-s, 0, s]
       : [0];
 
     for (const ox of wrapOffsets) {
       for (const oy of wrapOffsets) {
-        if (ox !== 0 && bx + ox > 16 && bx + ox < s - 16) continue;
-        if (oy !== 0 && by + oy > 16 && by + oy < s - 16) continue;
+        if (ox !== 0 && bx + ox > 12 && bx + ox < s - 12) continue;
+        if (oy !== 0 && by + oy > 12 && by + oy < s - 12) continue;
         const px = bx + ox;
         const py = by + oy;
 
@@ -163,7 +172,8 @@ export function createMicroGrassTextures(maxAnisotropy = 8): {
   detailMap.anisotropy = maxAnisotropy;
 
   const normalMap = heightCanvasToNormalTexture(hCanvas, 1.85, maxAnisotropy, true);
-  return { detailMap, normalMap };
+  cachedMicroGrass = { detailMap, normalMap };
+  return cachedMicroGrass;
 }
 
 /**
@@ -459,6 +469,103 @@ export function createRainSplashTexture(): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.arc(s / 2, s / 2, s * 0.36, 0, Math.PI * 2);
   ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates a seamlessly tileable stadium tier texture featuring individual molded seat backs,
+ * shaded concrete risers, and bright safety-striped concrete stair aisles.
+ */
+export function createStandSeatTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Base concrete tier shadow
+  ctx.fillStyle = '#0D1724';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle concrete riser & tread shading across 4 seat rows per tile
+  const rowCount = 4;
+  const rowH = h / rowCount;
+  const cols = 16;
+  const seatW = w / cols;
+
+  for (let r = 0; r < rowCount; r++) {
+    const ry = r * rowH;
+    // Shaded concrete walkway strip at bottom of row
+    ctx.fillStyle = '#182433';
+    ctx.fillRect(0, ry + rowH * 0.56, w, rowH * 0.44);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0, ry + rowH * 0.56, w, 2);
+
+    for (let col = 0; col < cols; col++) {
+      const sx = col * seatW;
+      // Leave concrete aisle stairwells at col 0 & col 8
+      if (col === 0 || col === 8) {
+        ctx.fillStyle = '#2B3646';
+        ctx.fillRect(sx, ry, seatW, rowH);
+        // Individual concrete steps & yellow safety edge stripes
+        for (let st = 0; st < 3; st++) {
+          const sy = ry + (st * rowH) / 3;
+          ctx.fillStyle = st % 2 === 0 ? '#364354' : '#263140';
+          ctx.fillRect(sx + 2, sy, seatW - 4, rowH / 3);
+          ctx.fillStyle = 'rgba(245, 183, 0, 0.72)';
+          ctx.fillRect(sx + 3, sy + rowH / 3 - 3, seatW - 6, 2.5);
+        }
+        continue;
+      }
+
+      // Molded stadium seat back (light neutral tint so material color tints cleanly)
+      const jitter = ((r * 13 + col * 29) % 5) * 4;
+      const shade = 215 + jitter;
+      ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 10})`;
+      ctx.fillRect(sx + 3, ry + 5, seatW - 6, rowH * 0.48);
+
+      // Top highlight lip + center lumbar contour crease
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fillRect(sx + 4, ry + 5, seatW - 8, 3);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.fillRect(sx + seatW * 0.5 - 1, ry + 9, 2, rowH * 0.36);
+
+      // Seat fold / pan shadow underneath
+      ctx.fillStyle = 'rgba(6, 12, 20, 0.62)';
+      ctx.fillRect(sx + 3, ry + rowH * 0.52, seatW - 6, 5);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Generates a soft billowing radial puff texture for stadium atmospheric haze & goal pyro smoke.
+ */
+export function createSmokePuffTexture(): THREE.CanvasTexture {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const half = s / 2;
+
+  const g = ctx.createRadialGradient(half, half, 4, half, half, half);
+  g.addColorStop(0.0, 'rgba(245, 250, 255, 0.62)');
+  g.addColorStop(0.4, 'rgba(226, 236, 248, 0.32)');
+  g.addColorStop(0.75, 'rgba(200, 218, 235, 0.10)');
+  g.addColorStop(1.0, 'rgba(200, 218, 235, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;

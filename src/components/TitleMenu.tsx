@@ -6,11 +6,13 @@ import {
   SlidersHorizontal,
   Snowflake,
   Sun,
+  Sunset,
   Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import heroStrikerImg from '../assets/images/menu_hero_striker_1798679721762.jpg';
+import { sound } from '../game/audio';
 import { ALL_TEAMS } from '../game/leagues';
 import {
   type GameMode,
@@ -40,7 +42,16 @@ interface TitleMenuProps {
   onToggleMute: () => void;
 }
 
-type FocusKey = 'QUICK' | 'CUP' | 'MASTER' | 'STAR' | 'WEATHER' | 'AUDIO' | 'RECORD' | 'GRAPHICS';
+type FocusKey =
+  | 'QUICK'
+  | 'CUP'
+  | 'TRAINING'
+  | 'MASTER'
+  | 'STAR'
+  | 'WEATHER'
+  | 'AUDIO'
+  | 'RECORD'
+  | 'GRAPHICS';
 
 function SoccerBallEmblem({ active }: { active: boolean }) {
   return (
@@ -157,6 +168,37 @@ function RecordEmblem({ active }: { active: boolean }) {
   );
 }
 
+function TrainingConeEmblem({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className={`w-9 h-9 sm:w-11 sm:h-11 transition-all ${
+        active ? 'text-white drop-shadow-[0_2px_10px_rgba(255,255,255,0.45)]' : 'text-[#8e85bd]'
+      }`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* Weighted base */}
+      <path
+        d="M8 39h32l-2.5-4.5h-27L8 39z"
+        fill={active ? 'rgba(249,115,22,0.28)' : 'rgba(142,133,189,0.12)'}
+      />
+      {/* Traffic cone body */}
+      <path
+        d="M14 34.5L21 9.5a1.6 1.6 0 0 1 1.54-1.15h2.92A1.6 1.6 0 0 1 27 9.5l7 25"
+        fill={active ? 'rgba(249,115,22,0.24)' : 'none'}
+      />
+      {/* Reflective training stripes */}
+      <path d="M18.6 18h10.8" />
+      <path d="M16.4 26h15.2" />
+    </svg>
+  );
+}
+
 export function TitleMenu({
   record,
   starSave,
@@ -173,6 +215,14 @@ export function TitleMenu({
 }: TitleMenuProps) {
   const [focused, setFocused] = useState<FocusKey>('QUICK');
   const [heroError, setHeroError] = useState(false);
+
+  const handleFocusTile = (key: FocusKey) => {
+    if (focused !== key) {
+      sound.unlock();
+      sound.playHover();
+      setFocused(key);
+    }
+  };
 
   const graphicsDesc: Record<GraphicsQuality, string> = {
     ULTRA: 'Ray Tracing completo (reflexos SSR, iluminação global GI e oclusão AO), sombras Ultra-HD, bloom HDR e gramado máximo.',
@@ -191,6 +241,12 @@ export function TitleMenu({
       title: 'Copa',
       subtitle: 'Encare o mata-mata eliminatório em 3 fases rumo ao grande troféu.',
       primaryAction: () => onOpenMode('CUP'),
+    },
+    TRAINING: {
+      title: 'Treinamento',
+      subtitle:
+        'Treine no CT: Livre, 11×11, Pênalti, Falta, Pênalti defendendo e Escanteio dois lados.',
+      primaryAction: () => onOpenMode('TRAINING'),
     },
     MASTER: {
       title: 'Master League',
@@ -235,12 +291,14 @@ export function TitleMenu({
         ? Snowflake
         : timeOfDay === 'NIGHT'
           ? Moon
-          : weather === 'CLEAR'
-            ? Sun
-            : CloudSun;
+          : timeOfDay === 'SUNSET'
+            ? Sunset
+            : weather === 'CLEAR'
+              ? Sun
+              : CloudSun;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#12ce9a] text-white select-none flex flex-col">
+    <div className="animate-menu-enter relative h-full w-full overflow-hidden bg-[#12ce9a] text-white select-none flex flex-col">
       {/* Sweeping eFootball/PES-style curved ribbons & deep indigo dome */}
       <svg
         viewBox="0 0 1440 810"
@@ -347,7 +405,7 @@ export function TitleMenu({
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? 'Ativar som' : 'Desativar som'}
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full border border-white/20 bg-[#1a0f3d]/70 text-white hover:bg-white/15 transition-colors cursor-pointer"
+              className="btn-shine min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full border border-white/25 bg-[#1a0f3d]/75 text-white hover:bg-white/15 hover:scale-105 focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
             >
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -368,17 +426,19 @@ export function TitleMenu({
 
           {/* Two-Row PES-style Icon Grid */}
           <div className="mt-3 sm:mt-6 space-y-2.5 sm:space-y-4">
-            {/* Row 1: Partida Rápida, Copa, Clima, Áudio */}
-            <div className="grid grid-cols-4 gap-2 sm:gap-4 max-w-[330px] sm:max-w-[380px]">
+            {/* Row 1: Partida Rápida, Copa, Treinamento, Clima, Áudio */}
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-3 max-w-[390px] sm:max-w-[465px]">
               <button
                 type="button"
-                onMouseEnter={() => setFocused('QUICK')}
-                onFocus={() => setFocused('QUICK')}
+                onMouseEnter={() => handleFocusTile('QUICK')}
+                onFocus={() => handleFocusTile('QUICK')}
                 onClick={() => {
                   setFocused('QUICK');
                   onOpenMode('QUICK');
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'QUICK' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Abrir Partida Rápida"
               >
                 <SoccerBallEmblem active={focused === 'QUICK'} />
@@ -393,13 +453,15 @@ export function TitleMenu({
 
               <button
                 type="button"
-                onMouseEnter={() => setFocused('CUP')}
-                onFocus={() => setFocused('CUP')}
+                onMouseEnter={() => handleFocusTile('CUP')}
+                onFocus={() => handleFocusTile('CUP')}
                 onClick={() => {
                   setFocused('CUP');
                   onOpenMode('CUP');
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'CUP' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Abrir Modo Copa"
               >
                 <Trophy
@@ -421,13 +483,38 @@ export function TitleMenu({
 
               <button
                 type="button"
-                onMouseEnter={() => setFocused('WEATHER')}
-                onFocus={() => setFocused('WEATHER')}
+                onMouseEnter={() => handleFocusTile('TRAINING')}
+                onFocus={() => handleFocusTile('TRAINING')}
+                onClick={() => {
+                  setFocused('TRAINING');
+                  onOpenMode('TRAINING');
+                }}
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'TRAINING' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
+                aria-label="Abrir Treinamento"
+              >
+                <TrainingConeEmblem active={focused === 'TRAINING'} />
+                <span
+                  className={`text-[10px] sm:text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    focused === 'TRAINING' ? 'text-white' : 'text-[#9d94cb] group-hover:text-white'
+                  }`}
+                >
+                  Treino
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseEnter={() => handleFocusTile('WEATHER')}
+                onFocus={() => handleFocusTile('WEATHER')}
                 onClick={() => {
                   setFocused('WEATHER');
                   onCycleAtmosphere();
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'WEATHER' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Alternar clima e período do dia"
               >
                 <WeatherIcon
@@ -449,13 +536,15 @@ export function TitleMenu({
 
               <button
                 type="button"
-                onMouseEnter={() => setFocused('AUDIO')}
-                onFocus={() => setFocused('AUDIO')}
+                onMouseEnter={() => handleFocusTile('AUDIO')}
+                onFocus={() => handleFocusTile('AUDIO')}
                 onClick={() => {
                   setFocused('AUDIO');
                   onToggleMute();
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'AUDIO' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Alternar áudio"
               >
                 {muted ? (
@@ -491,13 +580,15 @@ export function TitleMenu({
             <div className="grid grid-cols-4 gap-2 sm:gap-4 max-w-[330px] sm:max-w-[380px]">
               <button
                 type="button"
-                onMouseEnter={() => setFocused('MASTER')}
-                onFocus={() => setFocused('MASTER')}
+                onMouseEnter={() => handleFocusTile('MASTER')}
+                onFocus={() => handleFocusTile('MASTER')}
                 onClick={() => {
                   setFocused('MASTER');
                   onOpenMode('MASTER');
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'MASTER' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Abrir Master League"
               >
                 <MasterLeagueEmblem active={focused === 'MASTER'} />
@@ -512,13 +603,15 @@ export function TitleMenu({
 
               <button
                 type="button"
-                onMouseEnter={() => setFocused('STAR')}
-                onFocus={() => setFocused('STAR')}
+                onMouseEnter={() => handleFocusTile('STAR')}
+                onFocus={() => handleFocusTile('STAR')}
                 onClick={() => {
                   setFocused('STAR');
                   onOpenMode('STAR');
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'STAR' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Abrir Rumo ao Estrelato"
               >
                 <StarCareerEmblem active={focused === 'STAR'} />
@@ -533,10 +626,16 @@ export function TitleMenu({
 
               <button
                 type="button"
-                onMouseEnter={() => setFocused('RECORD')}
-                onFocus={() => setFocused('RECORD')}
-                onClick={() => setFocused('RECORD')}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                onMouseEnter={() => handleFocusTile('RECORD')}
+                onFocus={() => handleFocusTile('RECORD')}
+                onClick={() => {
+                  sound.unlock();
+                  sound.playTap();
+                  setFocused('RECORD');
+                }}
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'RECORD' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label="Ver meu recorde"
               >
                 <RecordEmblem active={focused === 'RECORD'} />
@@ -551,13 +650,15 @@ export function TitleMenu({
 
               <button
                 type="button"
-                onMouseEnter={() => setFocused('GRAPHICS')}
-                onFocus={() => setFocused('GRAPHICS')}
+                onMouseEnter={() => handleFocusTile('GRAPHICS')}
+                onFocus={() => handleFocusTile('GRAPHICS')}
                 onClick={() => {
                   setFocused('GRAPHICS');
                   onCycleGraphics();
                 }}
-                className="group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+                className={`btn-shine group flex flex-col items-center gap-1 py-1.5 rounded-xl cursor-pointer hover:-translate-y-0.5 active:scale-[0.9] focus-visible:outline-2 focus-visible:outline-white ${
+                  focused === 'GRAPHICS' ? 'bg-white/[0.10] ring-1 ring-white/25' : 'hover:bg-white/[0.06]'
+                }`}
                 aria-label={`Gráficos: ${GRAPHICS_LABELS[graphicsQuality]}`}
               >
                 <SlidersHorizontal

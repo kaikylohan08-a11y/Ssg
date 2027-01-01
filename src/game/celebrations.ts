@@ -1,5 +1,7 @@
 export type CelebrationMotion =
   | 'SIUU'
+  | 'PUNCH_AIR'
+  | 'MESSI_SKY'
   | 'KNEE_SLIDE'
   | 'AIRPLANE'
   | 'SAMBA'
@@ -41,10 +43,11 @@ export interface GoalCelebration {
   speed: number;
   moveSpeed: number;
   huddleTeammates: boolean;
+  exclusive?: boolean;
 }
 
 export const CELEBRATIONS: GoalCelebration[] = [
-  { id: 1, name: 'Siuuu!', motion: 'SIUU', camStyle: 'ORBIT_HERO', speed: 1.0, moveSpeed: 3.4, huddleTeammates: false },
+  { id: 1, name: 'Siuuu!', motion: 'SIUU', camStyle: 'ORBIT_HERO', speed: 1.0, moveSpeed: 3.4, huddleTeammates: false, exclusive: true },
   { id: 2, name: 'Joelhos na Grama', motion: 'KNEE_SLIDE', camStyle: 'ORBIT_LOW', speed: 1.0, moveSpeed: 4.5, huddleTeammates: true },
   { id: 3, name: 'Aviãozinho', motion: 'AIRPLANE', camStyle: 'SIDE_TRACK', speed: 1.1, moveSpeed: 5.8, huddleTeammates: false },
   { id: 4, name: 'Samba no Pé', motion: 'SAMBA', camStyle: 'DOLLY_CLOSE', speed: 1.2, moveSpeed: 0.4, huddleTeammates: true },
@@ -85,7 +88,7 @@ export const CELEBRATIONS: GoalCelebration[] = [
   { id: 39, name: 'Soldado de Elite', motion: 'SALUTE', camStyle: 'DOLLY_CLOSE', speed: 1.0, moveSpeed: 0.0, huddleTeammates: false },
   { id: 40, name: 'Reza de Campeão', motion: 'PRAY', camStyle: 'ORBIT_HERO', speed: 0.9, moveSpeed: 0.0, huddleTeammates: false },
   { id: 41, name: 'Samba da Virada', motion: 'CAPOEIRA', camStyle: 'ORBIT_LOW', speed: 1.15, moveSpeed: 1.0, huddleTeammates: true },
-  { id: 42, name: 'Soco no Ar', motion: 'SPIN_JUMP', camStyle: 'ORBIT_HERO', speed: 1.1, moveSpeed: 2.5, huddleTeammates: true },
+  { id: 42, name: 'Soco no Ar', motion: 'PUNCH_AIR', camStyle: 'ORBIT_HERO', speed: 1.05, moveSpeed: 3.0, huddleTeammates: true, exclusive: true },
   { id: 43, name: 'Surfista no Gramado', motion: 'BELLY_SLIDE', camStyle: 'SIDE_TRACK', speed: 1.1, moveSpeed: 4.8, huddleTeammates: false },
   { id: 44, name: 'Robô Travadão', motion: 'ROBOT', camStyle: 'DOLLY_CLOSE', speed: 1.0, moveSpeed: 0.1, huddleTeammates: false },
   { id: 45, name: 'Hulk Esmaga', motion: 'FLEX', camStyle: 'ORBIT_LOW', speed: 1.15, moveSpeed: 0.4, huddleTeammates: true },
@@ -93,9 +96,31 @@ export const CELEBRATIONS: GoalCelebration[] = [
   { id: 47, name: 'Reverência ao Público', motion: 'BOW', camStyle: 'DOLLY_CLOSE', speed: 1.0, moveSpeed: 0.3, huddleTeammates: false },
   { id: 48, name: 'Dança do Deslize', motion: 'MOONWALK', camStyle: 'ORBIT_HERO', speed: 1.25, moveSpeed: -2.0, huddleTeammates: false },
   { id: 49, name: 'Nado Borboleta', motion: 'SWIM', camStyle: 'TOP_SPIN', speed: 1.1, moveSpeed: 3.6, huddleTeammates: false },
-  { id: 50, name: 'Clássico do Artilheiro', motion: 'SIUU', camStyle: 'SWEEP_CORNER', speed: 1.15, moveSpeed: 4.0, huddleTeammates: true },
+  { id: 50, name: 'Apontando ao Céu', motion: 'MESSI_SKY', camStyle: 'DOLLY_CLOSE', speed: 1.0, moveSpeed: 2.4, huddleTeammates: false, exclusive: true },
 ];
 
-export function pickRandomCelebration(): GoalCelebration {
-  return CELEBRATIONS[Math.floor(Math.random() * CELEBRATIONS.length)];
+const GENERAL_CELEBRATIONS = CELEBRATIONS.filter((c) => !c.exclusive);
+
+function normalizeCelebrationScorer(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+export function pickRandomCelebration(scorerName?: string): GoalCelebration {
+  if (scorerName) {
+    const key = normalizeCelebrationScorer(scorerName);
+    if (key.includes('neymar')) {
+      return CELEBRATIONS.find((c) => c.motion === 'PUNCH_AIR') ?? GENERAL_CELEBRATIONS[0];
+    }
+    if (key.includes('messi')) {
+      return CELEBRATIONS.find((c) => c.motion === 'MESSI_SKY') ?? GENERAL_CELEBRATIONS[0];
+    }
+    if (key.includes('cristiano') || key === 'cronaldo' || key === 'ronaldo' || key === 'cr7') {
+      return CELEBRATIONS.find((c) => c.motion === 'SIUU') ?? GENERAL_CELEBRATIONS[0];
+    }
+  }
+  return GENERAL_CELEBRATIONS[Math.floor(Math.random() * GENERAL_CELEBRATIONS.length)];
 }
